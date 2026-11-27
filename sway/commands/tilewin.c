@@ -3,6 +3,13 @@
 #include <string.h>
 #include <strings.h>
 #include "sway/commands.h"
+#include <time.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_keyboard_group.h>
+#include <wlr/types/wlr_seat.h>
+#include <xkbcommon/xkbcommon.h>
+#include "tw_keytype.h"
 #include "tw_search.h"
 #include "sway/config.h"
 #include "sway/input/input-manager.h"
@@ -1079,6 +1086,188 @@ struct cmd_results *cmd_end_task(int argc, char **argv) {
 		return result_from_error(err);
 	}
 	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
+/* Decodes one UTF-8 character at *p, advancing it; 0 at the end or on a broken sequence. */
+static uint32_t next_utf8(const char **p) {
+	const unsigned char *s = (const unsigned char *)*p;
+	if (!*s) {
+		return 0;
+	}
+	int len = *s < 0x80 ? 1 : (*s & 0xe0) == 0xc0 ? 2 : (*s & 0xf0) == 0xe0 ? 3 :
+		(*s & 0xf8) == 0xf0 ? 4 : 0;
+	if (!len) {
+		return 0;
+	}
+	uint32_t cp = len == 1 ? *s : *s & (0xff >> (len + 1));
+	for (int i = 1; i < len; i++) {
+		if ((s[i] & 0xc0) != 0x80) {
+			return 0;
+		}
+		cp = (cp << 6) | (s[i] & 0x3f);
+	}
+	*p += len;
+	return cp;
+}
+
+/*
+ * The keyboard to type with: the seat's current one, else one of its keyboards
+ * (the seat has none current after a virtual keyboard went away, until the next
+ * real key press), else a stand-in with the default layout when the computer
+ * has no keyboard at all. *standin tells the caller to take the stand-in off again.
+ */
+static struct wlr_keyboard *typing_keyboard(struct sway_seat *seat, bool *standin) {
+	*standin = false;
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(seat->wlr_seat);
+	if (kb && kb->keymap) {
+		return kb;
+	}
+	struct sway_seat_device *dev;
+	wl_list_for_each(dev, &seat->devices, link) {
+		if (dev->keyboard && dev->keyboard->wlr && dev->keyboard->wlr->keymap) {
+			kb = dev->keyboard->wlr;
+			if (kb->group) {
+				kb = &kb->group->keyboard;
+			}
+			wlr_seat_set_keyboard(seat->wlr_seat, kb);
+			return kb;
+		}
+	}
+	static struct wlr_keyboard fallback;
+	static bool ready;
+	if (!ready) {
+		static const struct wlr_keyboard_impl impl = { .name = "tilewin-type" };
+		wlr_keyboard_init(&fallback, &impl, "tilewin-type");
+		struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+		struct xkb_keymap *keymap = ctx ?
+			xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+		ready = keymap && wlr_keyboard_set_keymap(&fallback, keymap);
+		xkb_keymap_unref(keymap);
+		xkb_context_unref(ctx);
+		if (!ready) {
+			wlr_keyboard_finish(&fallback);
+			return NULL;
+		}
+	}
+	wlr_seat_set_keyboard(seat->wlr_seat, &fallback);
+	*standin = true;
+	return &fallback;
+}
+
+/*
+ * Types keysyms into one window, with the keyboard layout in use, without
+ * focusing it: the window gets the keyboard for exactly these keys and the
+ * surface that had it (a window, or the lock screen) gets it back in the same
+ * step, so no real key press can reach the window in between.
+ */
+static struct cmd_results *type_into(struct sway_container *con, const xkb_keysym_t *syms,
+		size_t count) {
+	struct sway_seat *seat = config->handler_context.seat ?
+		config->handler_context.seat : input_manager_current_seat();
+	struct wlr_seat *wlr_seat = seat ? seat->wlr_seat : NULL;
+	struct wlr_surface *surface = con->view->surface;
+	if (!surface) {
+		return cmd_results_new(CMD_FAILURE, "The window has no surface to type into");
+	}
+	bool standin = false;
+	struct wlr_keyboard *kb = wlr_seat ? typing_keyboard(seat, &standin) : NULL;
+	if (!kb) {
+		return cmd_results_new(CMD_FAILURE, "No keyboard to type with");
+	}
+	xkb_layout_index_t layout = kb->modifiers.group;
+	struct tw_keystroke *keys = calloc(count ? count : 1, sizeof(*keys));
+	if (!keys) {
+		return cmd_results_new(CMD_FAILURE, "Out of memory");
+	}
+	for (size_t i = 0; i < count; i++) {
+		if (!tw_keytype_find(kb->keymap, layout, syms[i], &keys[i])) {
+			free(keys);
+			if (standin) {
+				wlr_seat_set_keyboard(wlr_seat, NULL);
+			}
+			char name[64];
+			xkb_keysym_get_name(syms[i], name, sizeof(name));
+			return cmd_results_new(CMD_FAILURE,
+				"The keyboard layout in use has no key for '%s'", name);
+		}
+	}
+
+	struct wlr_surface *prev = wlr_seat->keyboard_state.focused_surface;
+	struct wlr_keyboard_modifiers none = { .group = layout };
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	uint32_t msec = (uint32_t)(now.tv_sec * 1000 + now.tv_nsec / 1000000);
+	if (prev != surface) {
+		wlr_seat_keyboard_enter(wlr_seat, surface, NULL, 0, &none);
+	}
+	for (size_t i = 0; i < count; i++) {
+		struct wlr_keyboard_modifiers mods = { .depressed = keys[i].mods, .group = layout };
+		wlr_seat_keyboard_send_modifiers(wlr_seat, &mods);
+		wlr_seat_keyboard_send_key(wlr_seat, msec, keys[i].keycode, WL_KEYBOARD_KEY_STATE_PRESSED);
+		wlr_seat_keyboard_send_key(wlr_seat, msec, keys[i].keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+	}
+	wlr_seat_keyboard_send_modifiers(wlr_seat, &none);
+	if (standin) {
+		wlr_seat_set_keyboard(wlr_seat, NULL);
+	}
+	if (prev == surface) {
+		wlr_seat_keyboard_send_modifiers(wlr_seat, standin ? &none : &kb->modifiers);
+	} else if (prev) {
+		if (standin) {
+			wlr_seat_keyboard_enter(wlr_seat, prev, NULL, 0, &none);
+		} else {
+			wlr_seat_keyboard_enter(wlr_seat, prev, kb->keycodes, kb->num_keycodes, &kb->modifiers);
+		}
+	} else {
+		wlr_seat_keyboard_clear_focus(wlr_seat);
+	}
+	free(keys);
+	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
+struct cmd_results *cmd_type_text(int argc, char **argv) {
+	struct cmd_results *error = NULL;
+	if ((error = checkarg(argc, "type_text", EXPECTED_AT_LEAST, 1))) {
+		return error;
+	}
+	struct sway_container *con = target_window();
+	if (!con) {
+		return cmd_results_new(CMD_FAILURE, "No window to type into");
+	}
+	char *text = join_args(argv, argc);
+	size_t cap = strlen(text) + 1, count = 0;
+	xkb_keysym_t *syms = calloc(cap, sizeof(*syms));
+	const char *p = text;
+	uint32_t cp;
+	while (syms && (cp = next_utf8(&p)) != 0) {
+		syms[count++] = cp == '\n' ? XKB_KEY_Return : cp == '\t' ? XKB_KEY_Tab :
+			xkb_utf32_to_keysym(cp);
+	}
+	bool broken = syms && *p;
+	free(text);
+	if (!syms || broken) {
+		free(syms);
+		return cmd_results_new(CMD_INVALID, "type_text: the text is not valid UTF-8");
+	}
+	struct cmd_results *res = type_into(con, syms, count);
+	free(syms);
+	return res;
+}
+
+struct cmd_results *cmd_type_key(int argc, char **argv) {
+	struct cmd_results *error = NULL;
+	if ((error = checkarg(argc, "type_key", EXPECTED_EQUAL_TO, 1))) {
+		return error;
+	}
+	struct sway_container *con = target_window();
+	if (!con) {
+		return cmd_results_new(CMD_FAILURE, "No window to type into");
+	}
+	xkb_keysym_t sym = xkb_keysym_from_name(argv[0], XKB_KEYSYM_CASE_INSENSITIVE);
+	if (sym == XKB_KEY_NoSymbol) {
+		return cmd_results_new(CMD_INVALID, "type_key: unknown key '%s'", argv[0]);
+	}
+	return type_into(con, &sym, 1);
 }
 
 struct cmd_results *cmd_not_responding(int argc, char **argv) {

@@ -86,6 +86,8 @@ Use these in configs, key bindings, menus, or with `tilewinmsg <command>`. Windo
 | `pointer_locate theme\|enable\|disable` | Tapping Ctrl on its own draws rings that shrink onto the pointer; `theme` (default) leaves it to `pointer { locate }` of the theme |
 | `not_responding enable\|disable` | Show apps that do not answer as "(Not Responding)" and offer to end them when they are closed (default enable) |
 | `end_task` | Ends the app of the window at once (SIGKILL), as "Close the program" of the not-responding dialog does; `[con_id=…] end_task` for another window |
+| `type_text <text>` | Types the text into the window (`[con_id=…] type_text continue`) without focusing, raising or restoring it, also while the screen is locked: the window gets the keyboard for exactly these keys and the one it was with (the lock screen too) gets it back in the same step, so no real key reaches the window; the keys are found in the keyboard layout in use. The AI agent usage widget resumes agents with it while the screen is locked |
+| `type_key <key>` | Presses one key by its xkb name the same way, e.g. `[con_id=…] type_key Return` |
 | `pause_minimized off\|<seconds>\|<n>m` | Stop apps all of whose windows have been minimized that long, until one is shown again (default off) |
 | `pause_minimized_sound keep\|pause` | Whether minimized apps playing sound keep running (default keep; asks `pactl`) |
 | `pause_minimized_except <app>...` | Apps that never stop, by desktop id (`firefox.desktop`) or app id; `none` empties the list |

@@ -291,6 +291,18 @@ test(
 )
 
 test(
+	'keytype',
+	executable(
+		'test-keytype',
+		'test_keytype.c',
+		include_directories: sway_inc,
+		link_with: lib_sway_common,
+		dependencies: [xkbcommon],
+	),
+	suite: 'unit',
+)
+
+test(
 	'codex-usage',
 	executable(
 		'test-codex-usage',

@@ -35,7 +35,7 @@ struct agent_resume_window_input {
 struct agent_resume_status {
 	bool enabled;
 	bool scheduled; // an armed window is waiting for reset + delay
-	bool deferred;  // reset passed while screen locked; will run on unlock
+	bool deferred;  // typing into a window while locked failed; runs on unlock
 	time_t fire_at; // earliest scheduled time for this account, 0 for none
 	int delay_s;
 	int terminals;  // open interactive terminal windows currently matched for this account

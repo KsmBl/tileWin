@@ -243,19 +243,19 @@ static void test_state_machine(void) {
 	check(st.scheduled && st.fire_at == t0 + 630,
 		"fresh post-reset window during delay countdown preserves pending fire_at");
 
-	// While locked at fire_at: deferred until unlock
+	// While locked at fire_at: it fires all the same (the compositor types without focus)
 	panel.state.locked = true;
 	agent_resume_observe(&panel, &next_win, NULL, t0 + 635);
 	agent_resume_account_status(&panel, TW_AGENT_CLAUDE, "claude:~/.claude", "/tmp/claude",
 		NULL, &st);
-	check(st.deferred && st.scheduled, "due resume defers while screen is locked");
+	check(!st.deferred && !st.scheduled, "due resume fires while the screen is locked");
 
-	// Unlock clears deferred state and consumes the pending slot
+	// Unlocking afterwards fires nothing a second time
 	panel.state.locked = false;
 	agent_resume_observe(&panel, &next_win, NULL, t0 + 640);
 	agent_resume_account_status(&panel, TW_AGENT_CLAUDE, "claude:~/.claude", "/tmp/claude",
 		NULL, &st);
-	check(!st.deferred && !st.scheduled, "after unlock pending resume fires and clears");
+	check(!st.deferred && !st.scheduled, "after unlock the fired resume stays done");
 
 	// Already-expired stale window at startup never arms
 	struct agent_resume_window_input stale = {
@@ -377,6 +377,22 @@ static void test_session_limit_logs(void) {
 		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":\"You've hit your 5-hour limit\"}}\n"
 		"{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Usage limit has reset · Press enter to continue\"}\n");
 	check(agent_resume_claude_log_hit_limit(p), "claude log waiting for Enter after reset is detected");
+	unlink(p);
+	g_free(p);
+
+	// Claude: prompts typed while still limited get the limit again, and a compaction summary
+	// (logged as a plain user entry) is not a prompt
+	p = write_temp_file(dir, "claude-retries.jsonl",
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"investigate why\"}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"resume\"}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"continue\"}]}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"content\":\"Conversation compacted\"}\n"
+		"{\"type\":\"user\",\"isCompactSummary\":true,\"isVisibleInTranscriptOnly\":true,\"message\":{\"role\":\"user\",\"content\":"
+		"\"This session is being continued from a previous conversation that ran out of context.\"}}\n");
+	check(agent_resume_claude_log_hit_limit(p), "claude limit after several failed manual retries and a compaction is detected");
 	unlink(p);
 	g_free(p);
 

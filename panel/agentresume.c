@@ -10,7 +10,9 @@
  * agent and account are identified through /proc and the compositor window
  * tree, focused briefly one by one, and sent resume_command followed by Enter
  * over the virtual-keyboard protocol; focus and minimized state are restored
- * afterwards. While the screen is locked, pending resumes wait until unlock.
+ * afterwards. While the screen is locked, the compositor types resume_command
+ * and Enter straight into each window instead (type_text / type_key), without
+ * focusing it; only if that fails does the resume wait for the unlock.
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -62,7 +64,6 @@ struct resume_slot {
 	time_t pending_resets_at;
 	time_t pending_fire_at;
 	bool pending_weekly_blocked;
-	bool deferred_lock;
 
 	time_t last_fired_reset;
 };
@@ -72,6 +73,8 @@ struct resume_job {
 	bool was_minimized;
 	char *command;
 	char *agent_name;
+	char *account_id;
+	bool direct;       // typed by the compositor without focusing (screen locked)
 };
 
 enum type_stage {
@@ -80,6 +83,8 @@ enum type_stage {
 	TYPE_TYPING,
 	TYPE_ENTER,
 	TYPE_AFTER,
+	TYPE_DIRECT_TEXT,  // screen locked: compositor types the command into the window
+	TYPE_DIRECT_ENTER,
 };
 
 static struct {
@@ -101,6 +106,7 @@ static struct {
 	int64_t saved_focus;
 	bool has_saved_focus;
 	struct loop_timer *step_timer;
+	bool wait_unlock; // typing while locked failed: the queued jobs wait for the unlock
 
 	struct zwp_virtual_keyboard_v1 *vk;
 	uint32_t shift_mask;
@@ -528,7 +534,9 @@ bool agent_resume_claude_log_hit_limit(const char *path) {
 				hit_limit = false;
 			}
 		} else if (type && strcmp(type, "user") == 0) {
-			if (!jbool(o, "isMeta") && claude_user_entry_is_prompt(jfield(o, "message"))) {
+			if (!jbool(o, "isMeta") && !jbool(o, "isCompactSummary") &&
+					!jbool(o, "isVisibleInTranscriptOnly") &&
+					claude_user_entry_is_prompt(jfield(o, "message"))) {
 				hit_limit = false;
 			}
 		}
@@ -1657,6 +1665,7 @@ static void job_free(gpointer ptr) {
 	}
 	free(j->command);
 	free(j->agent_name);
+	free(j->account_id);
 	free(j);
 }
 
@@ -1682,6 +1691,30 @@ static void finish_batch_if_done(void) {
 	ar.saved_focus = 0;
 }
 
+/* Quotes text as one argument of a compositor command ("," and ";" would split it). */
+static char *quote_command_arg(const char *text) {
+	GString *q = g_string_new("\"");
+	for (const char *p = text; *p; p++) {
+		if (*p == '"' || *p == '\\') {
+			g_string_append_c(q, '\\');
+		}
+		g_string_append_c(q, *p);
+	}
+	g_string_append_c(q, '"');
+	return g_string_free(q, FALSE);
+}
+
+/* The compositor could not type while locked: keep the job, and all queued, for the unlock. */
+static void wait_for_unlock(struct resume_job *job) {
+	sway_log(SWAY_ERROR, "Agent auto-resume: could not type into window %lld while locked, "
+		"waiting for the unlock", (long long)job->con_id);
+	job->direct = false;
+	g_ptr_array_insert(ar.jobs, 0, job);
+	ar.active = NULL;
+	ar.stage = TYPE_IDLE;
+	ar.wait_unlock = true;
+}
+
 static void step_fired(void *data) {
 	ar.step_timer = NULL;
 	struct panel *panel = ar.panel;
@@ -1689,15 +1722,39 @@ static void step_fired(void *data) {
 		finish_batch_if_done();
 		return;
 	}
-	if (panel->state.locked) {
-		// Pause cleanly until unlocked; keep the active job at the front
-		g_ptr_array_insert(ar.jobs, 0, ar.active);
-		ar.active = NULL;
-		ar.stage = TYPE_IDLE;
+	struct resume_job *job = ar.active;
+	if (panel->state.locked && !job->direct) {
+		// Locked in the middle of focusing and typing: the lock screen has the keyboard
+		// now, so start this window over with the compositor typing into it directly
 		destroy_virtual_keyboard();
+		job->direct = true;
+		ar.stage = TYPE_DIRECT_TEXT;
+	}
+	if (ar.stage == TYPE_DIRECT_TEXT) {
+		bool ok = true;
+		if (job->command[0]) {
+			char *quoted = quote_command_arg(job->command);
+			ok = ipc_panel_commandf(panel, "[con_id=%lld] type_text %s",
+				(long long)job->con_id, quoted);
+			free(quoted);
+		}
+		if (!ok) {
+			wait_for_unlock(job);
+			return;
+		}
+		ar.stage = TYPE_DIRECT_ENTER;
+		schedule_step(ENTER_WAIT_MS);
 		return;
 	}
-	struct resume_job *job = ar.active;
+	if (ar.stage == TYPE_DIRECT_ENTER) {
+		if (!ipc_panel_commandf(panel, "[con_id=%lld] type_key Return", (long long)job->con_id)) {
+			sway_log(SWAY_ERROR, "Agent auto-resume: could not press Enter in window %lld",
+				(long long)job->con_id);
+		}
+		ar.stage = TYPE_AFTER;
+		schedule_step(AFTER_ENTER_MS);
+		return;
+	}
 	if (ar.stage == TYPE_FOCUSING) {
 		if (panel->state.focused_window != job->con_id) {
 			ipc_panel_refresh_tree(panel);
@@ -1784,7 +1841,12 @@ static void schedule_step(int ms) {
 
 static void run_next_job(void) {
 	struct panel *panel = ar.panel;
-	if (!panel || ar.active || panel->state.locked) {
+	if (!panel || ar.active) {
+		return;
+	}
+	if (!panel->state.locked) {
+		ar.wait_unlock = false;
+	} else if (ar.wait_unlock) {
 		return;
 	}
 	while (ar.jobs && ar.jobs->len > 0) {
@@ -1793,6 +1855,16 @@ static void run_next_job(void) {
 		if (!win) {
 			job_free(job);
 			continue;
+		}
+		if (panel->state.locked) {
+			// The lock screen keeps the keyboard: type straight into the window,
+			// which stays where and as it is (minimized too)
+			job->direct = true;
+			job->was_minimized = false;
+			ar.active = job;
+			ar.stage = TYPE_DIRECT_TEXT;
+			schedule_step(10);
+			return;
 		}
 		if (!ar.has_saved_focus) {
 			ar.saved_focus = panel->state.focused_window;
@@ -1866,11 +1938,6 @@ static void fire_slot(struct resume_slot *s) {
 	if (!panel || !ar.enabled) {
 		return;
 	}
-	if (panel->state.locked) {
-		s->deferred_lock = true;
-		return;
-	}
-	s->deferred_lock = false;
 	if (!s->seven_day && s->pending_weekly_blocked) {
 		// Still blocked by the weekly quota: wait for the weekly window's reset instead
 		s->pending = false;
@@ -1901,6 +1968,7 @@ static void fire_slot(struct resume_slot *s) {
 		job->con_id = id;
 		job->command = strdup(cmd);
 		job->agent_name = strdup(name);
+		job->account_id = strdup(s->account_id ? s->account_id : "");
 		g_ptr_array_add(ar.jobs, job);
 		queued++;
 	}
@@ -1929,7 +1997,6 @@ static void check_due_slots(time_t now) {
 				s->pending_resets_at = s->resets_at;
 				s->pending_fire_at = s->resets_at + ar.delay_s;
 				s->pending_weekly_blocked = s->weekly_blocked;
-				s->deferred_lock = false;
 			}
 			s->armed = false;
 		}
@@ -1960,7 +2027,7 @@ static void reschedule_wake(time_t now) {
 	for (guint i = 0; i < ar.slots->len; i++) {
 		struct resume_slot *s = ar.slots->pdata[i];
 		time_t target = 0;
-		if (s->pending && !s->deferred_lock) {
+		if (s->pending) {
 			target = s->pending_fire_at;
 		} else if (s->armed && s->resets_at > 0) {
 			target = s->resets_at + ar.delay_s;
@@ -2039,7 +2106,6 @@ void agent_resume_configure(struct panel *panel, const struct agent_resume_confi
 				struct resume_slot *s = ar.slots->pdata[i];
 				s->armed = false;
 				s->pending = false;
-				s->deferred_lock = false;
 			}
 		}
 		reschedule_wake(time(NULL));
@@ -2101,7 +2167,6 @@ void agent_resume_observe(struct panel *panel, const struct agent_resume_window_
 			s->pending_resets_at = s->resets_at;
 			s->pending_fire_at = s->resets_at + ar.delay_s;
 			s->pending_weekly_blocked = s->weekly_blocked;
-			s->deferred_lock = false;
 		}
 		s->resets_at = reset;
 		s->peak_used = in->window.used;
@@ -2144,6 +2209,13 @@ void agent_resume_account_status(struct panel *panel, enum tw_agent agent,
 	if (!ar.enabled) {
 		return;
 	}
+	for (guint i = 0; ar.wait_unlock && ar.jobs && i < ar.jobs->len; i++) {
+		const struct resume_job *j = ar.jobs->pdata[i];
+		if (g_strcmp0(j->account_id, account_id) == 0) {
+			out->deferred = true;
+			out->scheduled = true;
+		}
+	}
 	out->terminals = find_agent_windows(panel, agent, account_dir, NULL,
 		collected ? collected : ar.collected, NULL);
 	for (guint i = 0; ar.slots && i < ar.slots->len; i++) {
@@ -2151,10 +2223,7 @@ void agent_resume_account_status(struct panel *panel, enum tw_agent agent,
 		if (s->agent != agent || g_strcmp0(s->account_id, account_id) != 0) {
 			continue;
 		}
-		if (s->pending && s->deferred_lock) {
-			out->deferred = true;
-			out->scheduled = true;
-		} else if (s->pending && !(s->pending_weekly_blocked && !s->seven_day)) {
+		if (s->pending && !(s->pending_weekly_blocked && !s->seven_day)) {
 			out->scheduled = true;
 			if (!out->fire_at || s->pending_fire_at < out->fire_at) {
 				out->fire_at = s->pending_fire_at;
