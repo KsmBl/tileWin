@@ -90,4 +90,17 @@ bool agent_resume_codex_log_hit_limit(const char *path);
 bool agent_resume_agy_session_hit_limit(const char *cli_log_path,
 	const char *transcript_path, const char *bucket);
 
+/*
+ * The title Claude Code puts in its terminal's title bar for a session, from
+ * the session log: the last custom-title (/rename), else the last ai-title or
+ * agent-name; NULL when there is none yet (Claude Code then shows "Claude Code").
+ */
+char *agent_resume_claude_log_title(const char *path);
+
+/*
+ * How closely a terminal window title names a session title: 0 when it does not
+ * contain it, otherwise larger for a longer (more specific) session title.
+ */
+int agent_resume_title_names_session(const char *window_title, const char *session_title);
+
 #endif

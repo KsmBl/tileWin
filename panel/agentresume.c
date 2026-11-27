@@ -445,6 +445,55 @@ static bool claude_message_mentions_limit(json_object *msg) {
 	return false;
 }
 
+/*
+ * True when a non-meta "user" entry carries text a person typed as a prompt.
+ * Claude Code also logs local slash commands (/rate-limit-options), their
+ * output, ! bash mode, background task notifications and tool results as
+ * "user" entries; none of those means the session moved past a usage limit.
+ */
+static bool claude_user_entry_is_prompt(json_object *msg) {
+	static const char *const local_tags[] = {
+		"<command-name>", "<command-message>", "<command-args>",
+		"<local-command-", "<bash-input>", "<bash-stdout>", "<bash-stderr>",
+		"<task-notification>", NULL,
+	};
+	json_object *content = jfield(msg, "content");
+	const char *texts[16];
+	size_t n = 0;
+	if (json_object_is_type(content, json_type_string)) {
+		texts[n++] = json_object_get_string(content);
+	} else if (json_object_is_type(content, json_type_array)) {
+		size_t len = json_object_array_length(content);
+		for (size_t i = 0; i < len && n < 16; i++) {
+			json_object *part = json_object_array_get_idx(content, i);
+			const char *ptype = jstr(part, "type");
+			const char *text = jstr(part, "text");
+			if (ptype && strcmp(ptype, "text") == 0 && text) {
+				texts[n++] = text;
+			} else if (ptype && strcmp(ptype, "image") == 0) {
+				return true;
+			}
+		}
+	}
+	for (size_t i = 0; i < n; i++) {
+		const char *t = texts[i];
+		while (*t && isspace((unsigned char)*t)) {
+			t++;
+		}
+		if (!*t) {
+			continue;
+		}
+		bool local = false;
+		for (size_t k = 0; local_tags[k] && !local; k++) {
+			local = g_str_has_prefix(t, local_tags[k]);
+		}
+		if (!local) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool agent_resume_claude_log_hit_limit(const char *path) {
 	char *tail = read_file_tail(path, LOG_TAIL_BYTES);
 	if (!tail) {
@@ -479,7 +528,7 @@ bool agent_resume_claude_log_hit_limit(const char *path) {
 				hit_limit = false;
 			}
 		} else if (type && strcmp(type, "user") == 0) {
-			if (!jbool(o, "isMeta")) {
+			if (!jbool(o, "isMeta") && claude_user_entry_is_prompt(jfield(o, "message"))) {
 				hit_limit = false;
 			}
 		}
@@ -487,6 +536,55 @@ bool agent_resume_claude_log_hit_limit(const char *path) {
 	}
 	free(tail);
 	return hit_limit;
+}
+
+char *agent_resume_claude_log_title(const char *path) {
+	char *tail = read_file_tail(path, LOG_TAIL_BYTES);
+	if (!tail) {
+		return NULL;
+	}
+	char *custom = NULL, *ai = NULL;
+	char *save = NULL;
+	for (char *line = strtok_r(tail, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+		// Cheap pre-filter: title records are short lines of their own
+		if (*line != '{' || (!strstr(line, "title\"") && !strstr(line, "\"agent-name\""))) {
+			continue;
+		}
+		json_object *o = json_tokener_parse(line);
+		const char *type = jstr(o, "type");
+		const char *value = NULL;
+		char **slot = NULL;
+		if (type && strcmp(type, "custom-title") == 0) {
+			value = jstr(o, "customTitle");
+			slot = &custom;
+		} else if (type && strcmp(type, "ai-title") == 0) {
+			value = jstr(o, "aiTitle");
+			slot = &ai;
+		} else if (type && strcmp(type, "agent-name") == 0) {
+			value = jstr(o, "agentName");
+			slot = &ai;
+		}
+		if (slot && value && *value) {
+			free(*slot);
+			*slot = strdup(value);
+		}
+		json_object_put(o);
+	}
+	free(tail);
+	if (custom) {
+		free(ai);
+		return custom;
+	}
+	return ai;
+}
+
+int agent_resume_title_names_session(const char *window_title, const char *session_title) {
+	if (!window_title || !session_title || !*session_title ||
+			!strstr(window_title, session_title)) {
+		return 0;
+	}
+	size_t len = strlen(session_title);
+	return 8 + (int)(len > 200 ? 200 : len);
 }
 
 bool agent_resume_codex_log_hit_limit(const char *path) {
@@ -681,6 +779,8 @@ struct fg_cand {
 	char *account_dir;
 	char *model;
 	char *cwd;
+	char *log;        // Claude: the session log
+	char *title;      // Claude: the title it shows in the terminal's title bar
 	char comm[64];
 	int win_pid;      // ancestor pwindow->pid
 };
@@ -843,6 +943,9 @@ static int cand_title_score(const char *title, const struct fg_cand *c) {
 		return 0;
 	}
 	int score = title_names_dir(title, c->cwd) * 4;
+	// Claude Code titles its terminal "<spinner> <session title>": in a terminal that
+	// runs all its windows from one process this is what tells the windows apart
+	score += agent_resume_title_names_session(title, c->title);
 	if (c->agent == TW_AGENT_CLAUDE && (strcasestr(title, "claude") ||
 			strstr(title, "✳") || strstr(title, "⠐") || strstr(title, "⠂"))) {
 		score += 2;
@@ -1204,10 +1307,7 @@ static bool agy_session_hit_limit(const struct fg_cand *c, const char *bucket) {
  */
 static bool cand_hit_usage_limit(const struct fg_cand *c, GHashTable *procs, const char *bucket) {
 	if (c->agent == TW_AGENT_CLAUDE) {
-		char *log = find_claude_session_log(c->pid, c->account_dir);
-		bool hit = log && agent_resume_claude_log_hit_limit(log);
-		free(log);
-		return hit;
+		return c->log && agent_resume_claude_log_hit_limit(c->log);
 	}
 	if (c->agent == TW_AGENT_CODEX) {
 		return codex_session_hit_limit(c, procs);
@@ -1223,6 +1323,8 @@ static void fg_cand_free(gpointer ptr) {
 	free(c->account_dir);
 	free(c->model);
 	free(c->cwd);
+	free(c->log);
+	free(c->title);
 	free(c);
 }
 
@@ -1348,6 +1450,13 @@ static int find_agent_windows(struct panel *panel, enum tw_agent agent,
 			c->account_dir = proc_account_dir(pe->pid, (enum tw_agent)ag);
 			const char *m = worker_model_for_pid(collected, pe->pid);
 			c->model = m ? strdup(m) : NULL;
+			if (ag == TW_AGENT_CLAUDE) {
+				c->log = find_claude_session_log(pe->pid, c->account_dir);
+				c->title = c->log ? agent_resume_claude_log_title(c->log) : NULL;
+				if (!c->title) {
+					c->title = strdup("Claude Code");
+				}
+			}
 		}
 		g_ptr_array_add(cands, c);
 	}
