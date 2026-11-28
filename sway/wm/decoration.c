@@ -189,7 +189,7 @@ static void render_strip(struct sway_container *con, enum tw_deco_strip index,
 static void release_strips(struct sway_container *con) {
 	for (int i = 0; i < TW_STRIP_COUNT; i++) {
 		if (con->tw.strips[i]) {
-			wlr_scene_buffer_set_buffer(con->tw.strips[i], NULL);
+			tw_scene_buffer_show(con->tw.strips[i], NULL);
 		}
 	}
 	con->tw.frame_cache.valid = false;

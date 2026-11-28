@@ -1030,6 +1030,14 @@ test(
 	suite: 'gui',
 	timeout: 90,
 )
+test(
+	'anim-frames',
+	find_program('anim_frames.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 90,
+)
+
 foreach expensive : ['no', 'yes']
 	test(
 		'snap-animated-' + (expensive == 'yes' ? 'expensive' : 'picture'),

@@ -217,6 +217,13 @@ uint32_t tw_style_snap_color(const struct tw_theme *theme);
 
 /* buffer.c; takes ownership of the surface */
 struct wlr_buffer *tw_buffer_from_surface(cairo_surface_t *surface);
+/*
+ * Shows a buffer of the compositor's own (a frame, a title) in a scene buffer
+ * and keeps it for as long as it is shown there: wlroots lets go of a buffer
+ * once it made a GPU texture of it, and the animations copy a window by its
+ * buffers, so a frame let go of would be missing from the copy.
+ */
+void tw_scene_buffer_show(struct wlr_scene_buffer *node, struct wlr_buffer *buffer);
 void tw_scene_buffer_set_surface(struct wlr_scene_buffer *node,
 		cairo_surface_t *surface, int width, int height);
 /*

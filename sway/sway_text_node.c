@@ -9,6 +9,7 @@
 #include "pango.h"
 #include "sway/config.h"
 #include "sway/sway_text_node.h"
+#include "sway/tilewin.h"
 
 struct cairo_buffer {
 	struct wlr_buffer base;
@@ -70,7 +71,7 @@ static void render_backing_buffer(struct text_buffer *buffer) {
 	}
 
 	if (buffer->props.max_width == 0) {
-		wlr_scene_buffer_set_buffer(buffer->buffer_node, NULL);
+		tw_scene_buffer_show(buffer->buffer_node, NULL);
 		return;
 	}
 
@@ -133,7 +134,8 @@ static void render_backing_buffer(struct text_buffer *buffer) {
 	cairo_buffer->surface = surface;
 	cairo_buffer->cairo = cairo;
 
-	wlr_scene_buffer_set_buffer(buffer->buffer_node, &cairo_buffer->base);
+	// kept while shown: the animations copy the title by its buffer
+	tw_scene_buffer_show(buffer->buffer_node, &cairo_buffer->base);
 	wlr_buffer_drop(&cairo_buffer->base);
 
 	pixman_region32_t opaque;

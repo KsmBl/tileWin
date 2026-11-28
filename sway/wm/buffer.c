@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/addon.h>
 #include "sway/tilewin.h"
 #include "sway/tree/view.h"
 
@@ -50,18 +51,59 @@ struct wlr_buffer *tw_buffer_from_surface(cairo_surface_t *surface) {
 	return &buffer->base;
 }
 
+/* ---------- buffers kept while they are shown ---------- */
+
+struct kept_buffer {
+	struct wlr_addon addon; // on the scene node, gone with it
+	struct wlr_buffer *buffer;
+};
+
+static void kept_destroy(struct wlr_addon *addon) {
+	struct kept_buffer *kept = wl_container_of(addon, kept, addon);
+	wlr_addon_finish(&kept->addon);
+	if (kept->buffer) {
+		wlr_buffer_unlock(kept->buffer);
+	}
+	free(kept);
+}
+
+static const struct wlr_addon_interface kept_impl = {
+	.name = "tw_kept_buffer",
+	.destroy = kept_destroy,
+};
+
+void tw_scene_buffer_show(struct wlr_scene_buffer *node, struct wlr_buffer *buffer) {
+	struct wlr_addon *addon = wlr_addon_find(&node->node.addons, NULL, &kept_impl);
+	struct kept_buffer *kept = addon ? wl_container_of(addon, kept, addon) : NULL;
+	if (!kept && buffer) {
+		kept = calloc(1, sizeof(*kept));
+		if (kept) {
+			wlr_addon_init(&kept->addon, &node->node.addons, NULL, &kept_impl);
+		}
+	}
+	// the new one locked before the old one is let go of: they may be the same
+	struct wlr_buffer *old = kept ? kept->buffer : NULL;
+	if (kept) {
+		kept->buffer = buffer ? wlr_buffer_lock(buffer) : NULL;
+	}
+	wlr_scene_buffer_set_buffer(node, buffer);
+	if (old) {
+		wlr_buffer_unlock(old);
+	}
+}
+
 void tw_scene_buffer_set_surface(struct wlr_scene_buffer *node,
 		cairo_surface_t *surface, int width, int height) {
 	if (!surface) {
-		wlr_scene_buffer_set_buffer(node, NULL);
+		tw_scene_buffer_show(node, NULL);
 		return;
 	}
 	struct wlr_buffer *buffer = tw_buffer_from_surface(surface);
 	if (!buffer) {
-		wlr_scene_buffer_set_buffer(node, NULL);
+		tw_scene_buffer_show(node, NULL);
 		return;
 	}
-	wlr_scene_buffer_set_buffer(node, buffer);
+	tw_scene_buffer_show(node, buffer);
 	wlr_scene_buffer_set_dest_size(node, width, height);
 	wlr_buffer_drop(buffer);
 }
