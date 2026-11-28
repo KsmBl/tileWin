@@ -14,7 +14,8 @@
  * tilewin-updates does the work and writes its state to
  * ~/.local/state/tileWin/updates, which the widget reads every few seconds: it
  * only starts "tilewin-updates check" when the last check is older than the
- * interval, the first time a minute and a half after the taskbar started, so
+ * interval (a check that failed: after a quarter of an hour), the first time a
+ * minute and a half after the taskbar started, so
  * that logging in is not slowed down. A click opens a flyout with the updates,
  * Install updates (through pkexec: the password is asked), Check now and
  * Clean up (the package cache), and the weekly clean-up.
@@ -49,6 +50,7 @@
 
 #define READ_MS 3000
 #define FIRST_CHECK_S 90
+#define ERROR_RETRY_S (15 * 60) // a failed check tried again after this long
 
 struct updates_state {
 	struct updates_view view;
@@ -289,8 +291,10 @@ static void tick(void *data) {
 	hours = hours < 1 ? 1 : hours > 168 ? 168 : hours;
 	// tests start the taskbar with a state of their own: no check of this computer
 	bool tests = getenv("TILEWIN_NO_APP_TWEAKS") != NULL;
+	// a check that failed (the network away, a mirror down) is tried again soon
+	long every = v->state == UPDATES_ERROR ? (hours * 3600L < ERROR_RETRY_S ? hours * 3600L : ERROR_RETRY_S) : hours * 3600L;
 	if (!tests && !busy(v) && now - u->started >= FIRST_CHECK_S &&
-			(v->checked == 0 || now - v->checked >= hours * 3600L)) {
+			(v->checked == 0 || now - v->checked >= every)) {
 		start_check(w);
 	}
 	if (list || before.state != v->state || before.count != v->count ||

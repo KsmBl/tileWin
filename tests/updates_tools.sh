@@ -58,7 +58,11 @@ answer() { # exit code, lines...
 	shift
 	{ echo "$rc"; printf '%s\n' "$@"; } > "$work/checkupdates.answer"
 }
-stub checkupdates "rc=\$(head -1 '$work/checkupdates.answer'); tail -n +2 '$work/checkupdates.answer'; exit \$rc"
+# (fail-once: the next call fails as a mirror out of reach does, then as answered)
+stub checkupdates "echo call >> '$work/checkupdates.calls'
+if [ -e '$work/fail-once' ]; then rm -f '$work/fail-once'; echo 'error: failed retrieving file core.db from mirror.example : Could not resolve host: mirror.example'; echo '==> ERROR: Cannot fetch updates'; exit 1; fi
+rc=\$(head -1 '$work/checkupdates.answer'); tail -n +2 '$work/checkupdates.answer'; exit \$rc"
+export TILEWIN_UPDATES_RETRY_S=0
 stub pacman "echo \"pacman \$*\" >> '$asked'
 if [ -f '$work/pacman.fail' ]; then echo 'error: failed to commit transaction (conflicting files)'; exit 1; fi
 echo ':: Synchronizing package databases...'
@@ -112,9 +116,22 @@ check "--quiet: no notification of new updates" '[ "$(notifications)" = 1 ]'
 answer 2
 bash "$tool" check
 check "none: counted as 0" '[ "$(value count)" = 0 ] && [ ! -s "$state/list" ]'
+answer 1 "error: failed retrieving file 'extra.db' from mirror.example : Connection timed out" \
+	"error: failed to synchronize all databases (unexpected error)" "==> ERROR: Cannot fetch updates"
+: > "$work/checkupdates.calls"
+bash "$tool" check
+check "a failed check is an error, with pacman's words of what failed" \
+	'[ "$(value state)" = error ] && [ "$(value message)" = "failed retrieving file '"'"'extra.db'"'"' from mirror.example : Connection timed out" ]'
+check "  after trying three times" '[ "$(grep -c . "$work/checkupdates.calls")" = 3 ]'
 answer 1 "==> ERROR: Cannot fetch updates"
 bash "$tool" check
-check "a failed check is an error, with pacman's words" '[ "$(value state)" = error ] && [ "$(value message)" = "==> ERROR: Cannot fetch updates" ]'
+check "  without pacman's words, checkupdates' own" '[ "$(value message)" = "Cannot fetch updates" ]'
+answer 0 "firefox 133.0-1 -> 134.0-1"
+touch "$work/fail-once"
+bash "$tool" check --quiet
+check "a mirror out of reach for a moment: tried again, no error" '[ "$(value state)" = idle ] && [ "$(value count)" = 1 ]'
+answer 2
+bash "$tool" check --quiet
 # without a tool: the stand-ins and the plain tools alone in PATH, so that the
 # real checkupdates or fakeroot of this computer are not found either
 plain=$work/plain

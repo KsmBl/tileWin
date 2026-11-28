@@ -112,18 +112,33 @@ weekly_state() {
 	fi
 }
 
-# The updates, a line each: name<TAB>now<TAB>new. Returns 1 when asking failed.
+# Why pacman could not fetch the lists, from what checkupdates printed: its own
+# last line says only "==> ERROR: Cannot fetch updates", pacman's error before
+# it what went wrong ("failed retrieving file 'core.db' from mirror.ipb.de :
+# Could not resolve host: mirror.ipb.de").
+pacman_error() {
+	local line
+	line=$(grep -m1 '^error: failed retrieving file' <<< "$1")
+	[ -n "$line" ] || line=$(grep -m1 '^error: ' <<< "$1")
+	[ -n "$line" ] || line=${1##*$'\n'}
+	line=${line#error: }
+	line=${line#==> ERROR: }
+	echo "${line:-the package lists could not be fetched}"
+}
+
+# The updates, a line each: name<TAB>now<TAB>new. Returns 1 when asking failed
+# (the network, a mirror: worth another try), 2 when it cannot be asked at all.
 list_updates() {
 	local out rc
 	case $1 in
 	pacman)
-		have checkupdates || { echo "pacman-contrib is needed to check for updates: sudo pacman -S pacman-contrib" >&2; return 1; }
-		have fakeroot || { echo "fakeroot is needed to check for updates: sudo pacman -S fakeroot" >&2; return 1; }
+		have checkupdates || { echo "pacman-contrib is needed to check for updates: sudo pacman -S pacman-contrib" >&2; return 2; }
+		have fakeroot || { echo "fakeroot is needed to check for updates: sudo pacman -S fakeroot" >&2; return 2; }
 		# 0: updates, 2: none, anything else went wrong
 		out=$(checkupdates 2>&1)
 		rc=$?
 		[ $rc = 2 ] && return 0
-		[ $rc = 0 ] || { echo "${out##*$'\n'}" >&2; return 1; }
+		[ $rc = 0 ] || { pacman_error "$out" >&2; return 1; }
 		# "firefox 133.0-1 -> 134.0-1"
 		awk 'NF >= 4 && $3 == "->" { print $1 "\t" $2 "\t" $4 }' <<< "$out"
 		;;
@@ -146,7 +161,7 @@ list_updates() {
 		;;
 	*)
 		echo "no package manager known to tileWin (pacman, apt or dnf)" >&2
-		return 1
+		return 2
 		;;
 	esac
 }
@@ -171,8 +186,15 @@ check() {
 	set_status state=checking manager="$m"
 	local tmp err
 	tmp=$(mktemp "$STATE/.list.XXXXXX")
-	err=$(list_updates "$m" 2>&1 > "$tmp")
-	local rc=$?
+	# a mirror or the network gone for a moment: tried again before it is an error
+	local try=1 tries=${TILEWIN_UPDATES_TRIES:-3} rc
+	while :; do
+		err=$(list_updates "$m" 2>&1 > "$tmp")
+		rc=$?
+		[ $rc = 1 ] && [ $try -lt "$tries" ] || break
+		try=$((try + 1))
+		sleep "${TILEWIN_UPDATES_RETRY_S:-20}"
+	done
 	if [ $rc != 0 ]; then
 		rm -f "$tmp"
 		set_status state=error message="${err:-the package manager could not be asked}" \
