@@ -1055,6 +1055,14 @@ test(
 	timeout: 90,
 )
 test(
+	'agents-accounts',
+	find_program('agents_accounts.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
 	'anim-frames',
 	find_program('anim_frames.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
