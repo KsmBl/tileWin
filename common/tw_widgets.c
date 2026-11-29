@@ -26,9 +26,6 @@ static const struct tw_widget_option opts_clock[] = {
  */
 static const char *const choice_history_days[] = { "8", "14", "30", "60", "90", "180", "365",
 	NULL };
-static const char *const choice_charts[] = { "both", "5h", "week", NULL };
-static const char *const choice_arrange[] = { "below", "next", NULL };
-static const char *const choice_chart_scale[] = { "relative", "absolute", NULL };
 static const struct tw_widget_option opts_agents[] = {
 	// "accounts" and "show" have editors of their own in the settings
 	{ "accounts", "Accounts", "Which, in this order: claude:~/.claude codex:~/.codex copilot "
@@ -80,13 +77,6 @@ const struct tw_widget_option tw_claude_desktop_look[] = {
 	{ "bar_color", "Bar color", "The theme's accent by default", NULL },
 	{ "text_size", "Text size", "At a cell of 100 pixels", choice_text_size },
 	{ "labels", "Names", "5-hour limit and Weekly limit, or 5h and 7d", choice_labels_desktop },
-	// the style "together", all agents in one chart
-	{ "charts", "Charts", "The 5-hour limits, the weekly ones or both", choice_charts },
-	{ "arrange", "Arranged", "The two charts one above the other, or side by side",
-		choice_arrange },
-	{ "chart_scale", "Time", "Relative: each line from the start of its window to its reset, "
-		"where it is in its own. Absolute: all along the same day, and Monday to Sunday",
-		choice_chart_scale },
 	{ 0 },
 };
 
@@ -116,6 +106,34 @@ static const struct tw_widget_option kernel_taskbar_look[] = {
 static const struct tw_widget_option kernel_desktop_look[] = {
 	{ "facts", "Facts", "The lines of the Card style: running, live fixes, next start, checked",
 		choice_yes_no },
+	{ "text_size", "Text size", "Pixels at a cell of 100, 13 by default", choice_text_size },
+	{ 0 },
+};
+
+static const char *const choice_updates_interval[] = { "1", "3", "6", "12", "24", "168", NULL };
+static const struct tw_widget_option opts_updates[] = {
+	{ "interval", "Check every", "Hours between checks, 6 by default", choice_updates_interval },
+	{ "notify", "Notify", "A notification when updates are there that were not seen before",
+		choice_yes_no },
+	{ "ok_fg", "Color when up to date", "e.g. #8a8a8a (grey) by default", NULL },
+	{ "warning_fg", "Color of a waiting restart", "e.g. #e8952a by default", NULL },
+	{ "critical_fg", "Color of a failure", "e.g. #d83b3b by default", NULL },
+	{ 0 },
+};
+
+static const char *const choice_updates_text[] = { "full", "short", "none", NULL };
+
+/* How the updates widget looks on the taskbar. */
+static const struct tw_widget_option updates_taskbar_look[] = {
+	{ "text", "Text", "full: \"12 updates\"; short: \"12\"; none: the sign alone",
+		choice_updates_text },
+	{ "hide_none", "Hide when up to date", "Only there while updates wait, are installed or "
+		"want a restart", choice_yes_no },
+	{ 0 },
+};
+
+/* How it looks on the desktop. */
+static const struct tw_widget_option updates_desktop_look[] = {
 	{ "text_size", "Text size", "Pixels at a cell of 100, 13 by default", choice_text_size },
 	{ 0 },
 };
@@ -171,6 +189,9 @@ const struct tw_widget_option *tw_widget_look(const char *type, bool desktop) {
 	}
 	if (type && strcmp(type, "ports") == 0) {
 		return desktop ? ports_desktop_look : ports_taskbar_look;
+	}
+	if (type && strcmp(type, "updates") == 0) {
+		return desktop ? updates_desktop_look : updates_taskbar_look;
 	}
 	return NULL;
 }
@@ -423,8 +444,7 @@ static const struct tw_widget_style styles_claude[] = {
 	{ "bar", "Bar of the 5-hour limit", 3, 1 },
 	{ "week", "Chart of the week", 4, 2 },
 	{ "windows", "Chart of the last three 5-hour windows", 4, 2 },
-	{ "together", "All agents in one chart", 4, 3 },
-	{ "overlay", "Overlaid quota charts", 5, 4 },
+	{ "overlay", "All agents in one chart", 5, 4 },
 	{ 0 },
 };
 static const struct tw_widget_style styles_kernel[] = {
@@ -439,6 +459,12 @@ static const struct tw_widget_style styles_kernel[] = {
 static const struct tw_widget_style styles_ports[] = {
 	{ "compact", "Like on the taskbar", 0, 1 },
 	{ "list", "A line for each port", 3, 3 },
+	{ "tile", "Tile with its name", 2, 2 },
+	{ 0 },
+};
+static const struct tw_widget_style styles_updates[] = {
+	{ "compact", "Like on the taskbar", 0, 1 },
+	{ "list", "A line for each update", 3, 3 },
 	{ "tile", "Tile with its name", 2, 2 },
 	{ 0 },
 };
@@ -528,6 +554,9 @@ const struct tw_widget_info tw_widgets[] = {
 		styles_kernel },
 	{ "ports", "Open ports", "The ports this computer listens on and whether each is only "
 		"for this computer, a local network or public", STATUS, opts_ports, styles_ports },
+	{ "updates", "System updates", "The updates of the system's packages: how many there are, "
+		"installing them with a click and cleaning up the package cache", STATUS, opts_updates,
+		styles_updates },
 	{ "wifiradar", "Wi-Fi radar", "The Wi-Fi networks in reach on a radar, the stronger "
 		"the nearer the middle; a click on one connects to it", STATUS, opts_wifiradar,
 		styles_wifiradar },
@@ -556,6 +585,7 @@ const char *tw_widget_desktop_style(const char *type) {
 		{ "agents", "list" },
 		{ "kernel", "card" },
 		{ "ports", "list" },
+		{ "updates", "list" },
 		{ "wifiradar", "radar" },
 	};
 	for (size_t i = 0; type && i < sizeof(own) / sizeof(own[0]); i++) {
@@ -597,16 +627,6 @@ const char *tw_widget_choice_label(const char *key, const char *choice) {
 		const char *key, *choice, *label;
 	} labels[] = {
 		// NULL: the default
-		{ "charts", NULL, "Both" },
-		{ "charts", "both", "Both" },
-		{ "charts", "5h", "5-hour limits" },
-		{ "charts", "week", "Weekly limits" },
-		{ "arrange", NULL, "Below each other" },
-		{ "arrange", "below", "Below each other" },
-		{ "arrange", "next", "Next to each other" },
-		{ "chart_scale", NULL, "Relative" },
-		{ "chart_scale", "relative", "Relative: each from its start to its reset" },
-		{ "chart_scale", "absolute", "Absolute: the day, Monday to Sunday" },
 		{ "labels", "long", "Long" },
 		{ "labels", "short", "Short" },
 		{ "labels", "none", "None" },
@@ -619,6 +639,14 @@ const char *tw_widget_choice_label(const char *key, const char *choice) {
 		{ "history_days", "90", "90 days" },
 		{ "history_days", "180", "Half a year" },
 		{ "history_days", "365", "A year" },
+		// the updates' checks (no other interval has choices: theirs are seconds)
+		{ "interval", NULL, "Every 6 hours" },
+		{ "interval", "1", "Every hour" },
+		{ "interval", "3", "Every 3 hours" },
+		{ "interval", "6", "Every 6 hours" },
+		{ "interval", "12", "Every 12 hours" },
+		{ "interval", "24", "Once a day" },
+		{ "interval", "168", "Once a week" },
 	};
 	// sizes in pixels
 	static char px[32];
@@ -660,6 +688,9 @@ const struct tw_widget_style *tw_widget_style_find(const struct tw_widget_info *
 		const char *name) {
 	if (!info || !info->styles) {
 		return NULL;
+	}
+	if (name && strcmp(name, "together") == 0) {
+		name = "overlay"; // the chart of all agents of before is drawn so now
 	}
 	for (const struct tw_widget_style *style = info->styles; name && style->name; style++) {
 		if (strcmp(style->name, name) == 0) {

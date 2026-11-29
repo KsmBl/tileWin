@@ -60,6 +60,17 @@ test(
 )
 
 test(
+	'load',
+	executable(
+		'test-load',
+		'test_load.c',
+		include_directories: [sway_inc],
+		link_with: [lib_sway_common],
+	),
+	suite: 'unit',
+)
+
+test(
 	'news',
 	executable(
 		'test-news',
@@ -878,6 +889,16 @@ test(
 	suite: 'unit',
 )
 
+# the scripts of the updates widget, with stand-ins for the package manager:
+# nothing of this computer is asked or changed
+test(
+	'updates-tools',
+	find_program('updates_tools.sh'),
+	args: [tilewin_updates, tilewin_updates_root],
+	suite: 'unit',
+	timeout: 60,
+)
+
 python = find_program('python3', required: false)
 if python.found()
 	# a kernel tree, a mirror, a root and boot loaders of its own: nothing is
@@ -1458,6 +1479,33 @@ test(
 test(
 	'ports-widget',
 	find_program('ports_widget.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [pointer_tool],
+	suite: 'gui',
+	timeout: 120,
+)
+
+# apps started in the background when the computer is idle
+test(
+	'idle-start',
+	find_program('idle_start.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 120,
+)
+
+# a theme's own layout keeps the widgets of the user's
+test(
+	'theme-layout-widgets',
+	find_program('theme_layout_widgets.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
+	'updates-widget',
+	find_program('updates_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [pointer_tool],
 	suite: 'gui',

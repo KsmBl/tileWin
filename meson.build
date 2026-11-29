@@ -1,7 +1,7 @@
 project(
 	'tilewin',
 	'c',
-	version: '1.12',
+	version: '1.13',
 	license: 'MIT',
 	meson_version: '>=1.3',
 	default_options: [
@@ -212,6 +212,7 @@ subdir('cpu')
 subdir('claude')
 subdir('network')
 subdir('ports')
+subdir('updates')
 
 gtk4 = dependency('gtk4', version: '>=4.12', required: get_option('settings'))
 if gtk4.found()
