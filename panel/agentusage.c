@@ -597,12 +597,16 @@ static struct agent_limit *read_account(struct collect *c, enum agent_kind kind,
 }
 
 /* Query only the account quota. The CLI handles authentication and no thread is started. */
-static json_object *codex_rpc(void) {
-	// (a portable Codex: where it was found running, tw_agent_command)
+static json_object *codex_rpc(const char *dir) {
+	// (a portable Codex: where it was found running, tw_agent_command; its login
+	// is in its folder, so that goes along as $CODEX_HOME)
 	char *program = tw_agent_command(TW_AGENT_CODEX);
-	GSubprocess *proc = g_subprocess_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
-		G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL,
+	GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
+		G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+	g_subprocess_launcher_setenv(launcher, "CODEX_HOME", dir, true);
+	GSubprocess *proc = g_subprocess_launcher_spawn(launcher, NULL,
 		program ? program : "codex", "app-server", "--listen", "stdio://", NULL);
+	g_object_unref(launcher);
 	free(program);
 	if (!proc) {
 		return NULL;
@@ -829,7 +833,7 @@ static void codex_account(struct collect *c, const char *dir) {
 	if (!polled.dir || !equal(polled.dir, dir) || now < last_try || now - last_try >= 300) {
 		bool same_dir = equal(polled.dir, dir);
 		last_try = now;
-		json_object *answer = codex_rpc();
+		json_object *answer = codex_rpc(dir);
 		json_object *rates = field(answer, "rateLimits");
 		struct tw_claude_usage sample = { 0 };
 		codex_poll_window(&sample, field(rates, "primary"));
@@ -851,6 +855,7 @@ static void codex_account(struct collect *c, const char *dir) {
 		struct agent_limit *live = new_limit(c, AGENT_CODEX, "Codex · live account quota");
 		live->live_account = true;
 		live->account_blocked = blocked;
+		live->usage.dir = strdup(dir);
 		live->usage.updated = polled.updated;
 		live->usage.five_hour = polled.five_hour;
 		live->usage.seven_day = polled.seven_day;
@@ -881,11 +886,12 @@ static void agy_quotas(struct collect *c, json_object *quota, time_t at) {
 		json_object *fraction = field(values, "remaining_fraction");
 		double left = number(values, "remaining_fraction");
 		time_t reset = timestamp(values, "reset_time");
-		// (a group never used tells no reset, "1970-01-01": all of it left, 0% used)
+		// (a group never used tells no reset, "1970-01-01": all of it left, 0% used;
+		// its 5-hour limit is "disabled" while the weekly one is used up, and still
+		// tells what of it was used and when it resets)
 		if ((!json_object_is_type(fraction, json_type_int) &&
 				!json_object_is_type(fraction, json_type_double)) ||
-				!(left >= 0 && left <= 1) || (reset <= 0 && left < 1) ||
-				json_object_get_boolean(field(values, "disabled"))) {
+				!(left >= 0 && left <= 1) || (reset <= 0 && left < 1)) {
 			continue;
 		}
 		if (reset < 0) {
@@ -1239,7 +1245,7 @@ static void summarize(struct collect *c) {
 	}
 }
 
-struct agent_usage *agent_usage_collect(bool account_checks) {
+struct agent_usage *agent_usage_collect(bool account_checks, const char *codex_dir) {
 	static GMutex collector_lock;
 	g_mutex_lock(&collector_lock);
 	struct agent_usage *usage = g_new0(struct agent_usage, 1);
@@ -1294,7 +1300,7 @@ struct agent_usage *agent_usage_collect(bool account_checks) {
 		}
 	}
 	char *claude = tw_usage_select_dir(&tw_claude_tool, NULL);
-	char *codex = tw_usage_select_dir(&tw_codex_tool, NULL);
+	char *codex = tw_usage_select_dir(&tw_codex_tool, codex_dir);
 	const char *copilot = g_getenv("COPILOT_HOME");
 	char *logs = g_build_filename(claude ? claude : "", "projects", NULL);
 	scan_logs(&c, logs, AGENT_CLAUDE, 4);

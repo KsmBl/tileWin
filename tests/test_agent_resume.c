@@ -243,19 +243,19 @@ static void test_state_machine(void) {
 	check(st.scheduled && st.fire_at == t0 + 630,
 		"fresh post-reset window during delay countdown preserves pending fire_at");
 
-	// While locked at fire_at: deferred until unlock
+	// While locked at fire_at: it fires all the same (the compositor types without focus)
 	panel.state.locked = true;
 	agent_resume_observe(&panel, &next_win, NULL, t0 + 635);
 	agent_resume_account_status(&panel, TW_AGENT_CLAUDE, "claude:~/.claude", "/tmp/claude",
 		NULL, &st);
-	check(st.deferred && st.scheduled, "due resume defers while screen is locked");
+	check(!st.deferred && !st.scheduled, "due resume fires while the screen is locked");
 
-	// Unlock clears deferred state and consumes the pending slot
+	// Unlocking afterwards fires nothing a second time
 	panel.state.locked = false;
 	agent_resume_observe(&panel, &next_win, NULL, t0 + 640);
 	agent_resume_account_status(&panel, TW_AGENT_CLAUDE, "claude:~/.claude", "/tmp/claude",
 		NULL, &st);
-	check(!st.deferred && !st.scheduled, "after unlock pending resume fires and clears");
+	check(!st.deferred && !st.scheduled, "after unlock the fired resume stays done");
 
 	// Already-expired stale window at startup never arms
 	struct agent_resume_window_input stale = {
@@ -339,6 +339,109 @@ static void test_session_limit_logs(void) {
 	check(!agent_resume_claude_log_hit_limit(p), "claude server_error is not treated as usage limit");
 	unlink(p);
 	g_free(p);
+
+	// Claude: weekly limit, then the user ran the local /rate-limit-options command (real log shape);
+	// local slash commands and their output are not progress, the session still waits for the reset
+	p = write_temp_file(dir, "claude-local-cmd.jsonl",
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\","
+		"\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\","
+		"\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm (Europe/Berlin)\"}]}}\n"
+		"{\"type\":\"file-history-snapshot\"}\n"
+		"{\"type\":\"user\",\"isMeta\":true,\"message\":{\"role\":\"user\",\"content\":"
+		"\"<local-command-caveat>The command below was run directly in Claude Code</local-command-caveat>\"}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":"
+		"\"<command-name>/rate-limit-options</command-name>\\n<command-message>rate-limit-options</command-message>\\n<command-args></command-args>\"}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":"
+		"\"<local-command-stdout>Claude Code will continue automatically at Nov 27, 7pm.</local-command-stdout>\"}}\n"
+		"{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Automatic continue cancelled · /rate-limit-options to wait again\"}\n"
+		"{\"type\":\"cost-state\"}\n"
+		"{\"type\":\"last-prompt\"}\n");
+	check(agent_resume_claude_log_hit_limit(p), "claude limit followed only by local slash commands is detected");
+	unlink(p);
+	g_free(p);
+
+	// Claude: limit, then a background task notification and bash-mode input (not typed prompts)
+	p = write_temp_file(dir, "claude-task-note.jsonl",
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\","
+		"\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 11:40pm\"}]}}\n"
+		"{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Usage limit reached · set to continue automatically at 11:40pm\"}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"<task-notification>\\n<task-id>bw50eng88</task-id>\\n</task-notification>\"}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<bash-input>ls</bash-input>\"}]}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<bash-stdout>a b</bash-stdout><bash-stderr></bash-stderr>\"}]}}\n");
+	check(agent_resume_claude_log_hit_limit(p), "claude limit followed by task notification and bash mode is detected");
+	unlink(p);
+	g_free(p);
+
+	// Claude: the reset arrived and Claude waits for Enter
+	p = write_temp_file(dir, "claude-press-enter.jsonl",
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":\"You've hit your 5-hour limit\"}}\n"
+		"{\"type\":\"system\",\"subtype\":\"informational\",\"content\":\"Usage limit has reset · Press enter to continue\"}\n");
+	check(agent_resume_claude_log_hit_limit(p), "claude log waiting for Enter after reset is detected");
+	unlink(p);
+	g_free(p);
+
+	// Claude: prompts typed while still limited get the limit again, and a compaction summary
+	// (logged as a plain user entry) is not a prompt
+	p = write_temp_file(dir, "claude-retries.jsonl",
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"investigate why\"}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"resume\"}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"continue\"}]}}\n"
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your weekly limit · resets Nov 27, 7pm\"}]}}\n"
+		"{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"content\":\"Conversation compacted\"}\n"
+		"{\"type\":\"user\",\"isCompactSummary\":true,\"isVisibleInTranscriptOnly\":true,\"message\":{\"role\":\"user\",\"content\":"
+		"\"This session is being continued from a previous conversation that ran out of context.\"}}\n");
+	check(agent_resume_claude_log_hit_limit(p), "claude limit after several failed manual retries and a compaction is detected");
+	unlink(p);
+	g_free(p);
+
+	// Claude: a prompt typed after the limit counts as moving on
+	p = write_temp_file(dir, "claude-typed.jsonl",
+		"{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"content\":\"You've hit your 5-hour limit\"}}\n"
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"please go on\"}]}}\n");
+	check(!agent_resume_claude_log_hit_limit(p), "claude prompt typed after the limit is skipped");
+	unlink(p);
+	g_free(p);
+
+	// Claude: the terminal title Claude Code sets comes from the session's title records
+	p = write_temp_file(dir, "claude-title.jsonl",
+		"{\"type\":\"ai-title\",\"aiTitle\":\"First guess\",\"sessionId\":\"x\"}\n"
+		"{\"type\":\"agent-name\",\"agentName\":\"gate-planet-loops-progression\",\"sessionId\":\"x\"}\n"
+		"{\"type\":\"ai-title\",\"aiTitle\":\"gate-planet-loops-progression\",\"sessionId\":\"x\"}\n");
+	char *title = agent_resume_claude_log_title(p);
+	check(title && strcmp(title, "gate-planet-loops-progression") == 0, "claude session title is the last ai-title");
+	free(title);
+	unlink(p);
+	g_free(p);
+	p = write_temp_file(dir, "claude-custom-title.jsonl",
+		"{\"type\":\"custom-title\",\"customTitle\":\"my renamed session\",\"sessionId\":\"x\"}\n"
+		"{\"type\":\"ai-title\",\"aiTitle\":\"later guess\",\"sessionId\":\"x\"}\n");
+	title = agent_resume_claude_log_title(p);
+	check(title && strcmp(title, "my renamed session") == 0, "claude custom title wins over ai-title");
+	free(title);
+	unlink(p);
+	g_free(p);
+	p = write_temp_file(dir, "claude-no-title.jsonl",
+		"{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n");
+	title = agent_resume_claude_log_title(p);
+	check(title == NULL, "claude session without title records has no title");
+	free(title);
+	unlink(p);
+	g_free(p);
+
+	// Window titles of a single-process terminal (xfce4-terminal) told apart by session title
+	check(agent_resume_title_names_session("Terminal - ◐ gate-planet-loops-progression",
+		"gate-planet-loops-progression") > 0, "window title naming the session title matches");
+	check(agent_resume_title_names_session("Terminal - ◑ Tilewin usage widget auto-resume",
+		"gate-planet-loops-progression") == 0, "window title naming another session does not match");
+	check(agent_resume_title_names_session("Terminal - ◐ Claude Code", "Claude Code") > 0,
+		"untitled claude session matches the default title");
+	check(agent_resume_title_names_session("Terminal - ◐ Claude Code fixes", "Claude Code fixes") >
+		agent_resume_title_names_session("Terminal - ◐ Claude Code fixes", "Claude Code"),
+		"the longer session title is the closer match");
+	check(agent_resume_title_names_session("Terminal - x", NULL) == 0 &&
+		agent_resume_title_names_session(NULL, "x") == 0, "missing titles never match");
 
 	// Codex: task_complete with usage_limit_exceeded
 	p = write_temp_file(dir, "codex-limited.jsonl",

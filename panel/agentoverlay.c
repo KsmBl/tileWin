@@ -55,6 +55,18 @@ static void draw_now_dot(cairo_t *cr, double x, double y, uint32_t color) {
 	cairo_stroke(cr);
 }
 
+/* Out of tokens until the week resets: a hollow ring in the color, circled in white. */
+static void draw_blocked_dot(cairo_t *cr, double x, double y, uint32_t color) {
+	cairo_new_path(cr);
+	cairo_arc(cr, x, y, 4.0, 0, 2 * M_PI);
+	pd_color(cr, 0xffffffff);
+	cairo_set_line_width(cr, 3.5);
+	cairo_stroke_preserve(cr);
+	pd_color(cr, color);
+	cairo_set_line_width(cr, 1.8);
+	cairo_stroke(cr);
+}
+
 static void quota_segment(cairo_t *cr, struct pbox box, const struct quota_axis *axis,
 		const struct agent_overlay_series *limit, time_t from, double before, time_t to,
 		double after, uint32_t fill_alpha) {
@@ -209,8 +221,7 @@ static bool quota_eval_at(const struct agent_overlay_series *l, bool weekly, tim
 	}
 	const struct tw_claude_window *cur = weekly ? &l->usage->seven_day : &l->usage->five_hour;
 	if (t > now) {
-		bool weekly_recovery = !weekly && l->weekly_gate &&
-			tw_claude_window_now(l->weekly_gate, now) >= 100.0;
+		bool weekly_recovery = !weekly && tw_claude_weekly_blocks(l->weekly_gate, now);
 		if (weekly_recovery || !cur->known || cur->resets_at <= now || t > cur->resets_at) {
 			return false;
 		}
@@ -596,6 +607,10 @@ static void quota_resets_and_hover(const struct quota_axis *axis, const struct g
 			} else {
 				snprintf(rows[n].text, sizeof(rows[n].text), "%s  %.0f%%", l->name, hi);
 			}
+			if (!weekly && tw_claude_weekly_blocks(l->weekly_gate, axis->now)) {
+				size_t len = strlen(rows[n].text);
+				snprintf(rows[n].text + len, sizeof(rows[n].text) - len, " · weekly limit reached");
+			}
 			n++;
 		}
 	}
@@ -748,6 +763,7 @@ static void quota_overlay(struct gadget_ctx *ctx, const struct gadget_palette *p
 	struct {
 		double y;
 		uint32_t color;
+		bool blocked;
 	} now_dots[16];
 	int now_dot_count = 0;
 	for (guint i = 0; i < series->len; i++) {
@@ -758,17 +774,19 @@ static void quota_overlay(struct gadget_ctx *ctx, const struct gadget_palette *p
 		const struct tw_claude_window *win = weekly ? &l->usage->seven_day : &l->usage->five_hour;
 		bool traced = quota_trace(cr, chart, l, weekly, &timeline, fill_alpha);
 		visible |= traced;
+		// the 5-hour dot of an account out of its week is at 100%: nothing is left to use
+		bool weekly_recovery = !weekly && tw_claude_weekly_blocks(l->weekly_gate, now);
 		if (win->known && now_dot_count < 16) {
-			double cur_used = tw_claude_window_now(win, now);
-			if (cur_used >= 0 && (win->resets_at > now || traced)) {
+			double cur_used = weekly ? tw_claude_window_now(win, now) :
+				tw_claude_five_hour_usable_now(win, l->weekly_gate, now);
+			if (cur_used >= 0 && (win->resets_at > now || traced || weekly_recovery)) {
 				now_dots[now_dot_count].y = quota_y(chart, cur_used);
 				now_dots[now_dot_count].color = l->color;
+				now_dots[now_dot_count].blocked = weekly_recovery;
 				now_dot_count++;
 				visible = true;
 			}
 		}
-		bool weekly_recovery = !weekly && l->weekly_gate &&
-			tw_claude_window_now(l->weekly_gate, now) >= 100.0;
 		const struct tw_claude_window *next = weekly_recovery ? l->weekly_gate : win;
 		if (!next->known || next->resets_at <= now) {
 			continue;
@@ -796,11 +814,46 @@ static void quota_overlay(struct gadget_ctx *ctx, const struct gadget_palette *p
 	// Now line and white-circled current dots on top of curves
 	pd_rect(cr, round(now_x) - 0.5, chart.y, 1, chart.height, pal->fg);
 	for (int i = 0; i < now_dot_count; i++) {
-		draw_now_dot(cr, now_x, now_dots[i].y, now_dots[i].color);
+		(now_dots[i].blocked ? draw_blocked_dot : draw_now_dot)(cr, now_x, now_dots[i].y,
+			now_dots[i].color);
 	}
 	quota_resets_and_hover(&timeline, pal, chart, axis_font, series, weekly, window, resets, later);
 	g_array_unref(resets);
 	g_array_unref(later);
+}
+
+/* Whether a series can be used now: none of its windows used up. */
+static bool overlay_usable(const struct agent_overlay_series *l, time_t now) {
+	const struct tw_claude_window *windows[] = {
+		l->usage ? &l->usage->five_hour : NULL,
+		l->usage ? &l->usage->seven_day : NULL,
+		l->weekly_gate,
+	};
+	for (size_t i = 0; i < G_N_ELEMENTS(windows); i++) {
+		if (windows[i] && windows[i]->known && tw_claude_window_now(windows[i], now) >= 100) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * The text of a legend entry: grey while what it names is used up. An entry
+ * stands for every series of its name (Antigravity's group: its 5-hour and its
+ * weekly one), so one of them used up is enough.
+ */
+static uint32_t overlay_legend_color(const struct gadget_palette *pal, const GArray *series,
+		const struct agent_overlay_series *entry, time_t now) {
+	if (pal->mono) {
+		return pal->fg; // (no greys)
+	}
+	for (guint i = 0; i < series->len; i++) {
+		const struct agent_overlay_series *l = &g_array_index(series, struct agent_overlay_series, i);
+		if ((l == entry || strcmp(l->name, entry->name) == 0) && !overlay_usable(l, now)) {
+			return pal->dark ? 0x5c5c5cff : 0xa0a0a0ff;
+		}
+	}
+	return pal->fg;
 }
 
 void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal,
@@ -824,6 +877,7 @@ void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal
 	int cell = width / columns;
 	int legend_y = ctx->height - legend_height - 4;
 	int slot = 0;
+	time_t now = time(NULL);
 	for (guint i = 0; i < series->len; i++) {
 		const struct agent_overlay_series *l = &g_array_index(series, struct agent_overlay_series, i);
 		if (!*l->legend) {
@@ -833,6 +887,7 @@ void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal
 		int y = legend_y + (slot / columns) * 20;
 		slot++;
 		pd_rect(ctx->cairo, x, y + 8, 8, 4, l->color);
-		pd_text(ctx->cairo, font, l->legend, x + 12, y, cell - 14, 20, pal->fg, PD_LEFT);
+		pd_text(ctx->cairo, font, l->legend, x + 12, y, cell - 14, 20,
+			overlay_legend_color(pal, series, l, now), PD_LEFT);
 	}
 }
