@@ -84,6 +84,17 @@ void tw_claude_usage_list_free(list_t *list);
  */
 double tw_claude_window_now(const struct tw_claude_window *window, time_t now);
 
+/* Whether the weekly limit (may be NULL) is used up as of now: nothing can be used until it resets. */
+bool tw_claude_weekly_blocks(const struct tw_claude_window *weekly, time_t now);
+
+/*
+ * The share of the 5-hour window that can be used as of now: 100 while the
+ * weekly limit (may be NULL) blocks, whatever the 5-hour window says (it may
+ * have reset to 0); else tw_claude_window_now of it.
+ */
+double tw_claude_five_hour_usable_now(const struct tw_claude_window *five_hour,
+	const struct tw_claude_window *weekly, time_t now);
+
 /* ---------- what was used when: the history ---------- */
 
 /*

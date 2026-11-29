@@ -35,7 +35,7 @@ struct agent_resume_window_input {
 struct agent_resume_status {
 	bool enabled;
 	bool scheduled; // an armed window is waiting for reset + delay
-	bool deferred;  // reset passed while screen locked; will run on unlock
+	bool deferred;  // typing into a window while locked failed; runs on unlock
 	time_t fire_at; // earliest scheduled time for this account, 0 for none
 	int delay_s;
 	int terminals;  // open interactive terminal windows currently matched for this account
@@ -89,5 +89,18 @@ bool agent_resume_claude_log_hit_limit(const char *path);
 bool agent_resume_codex_log_hit_limit(const char *path);
 bool agent_resume_agy_session_hit_limit(const char *cli_log_path,
 	const char *transcript_path, const char *bucket);
+
+/*
+ * The title Claude Code puts in its terminal's title bar for a session, from
+ * the session log: the last custom-title (/rename), else the last ai-title or
+ * agent-name; NULL when there is none yet (Claude Code then shows "Claude Code").
+ */
+char *agent_resume_claude_log_title(const char *path);
+
+/*
+ * How closely a terminal window title names a session title: 0 when it does not
+ * contain it, otherwise larger for a longer (more specific) session title.
+ */
+int agent_resume_title_names_session(const char *window_title, const char *session_title);
 
 #endif

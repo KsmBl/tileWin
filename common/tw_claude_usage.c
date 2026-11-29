@@ -301,6 +301,16 @@ double tw_claude_window_now(const struct tw_claude_window *window, time_t now) {
 	return window->used < 0 ? 0 : window->used > 100 ? 100 : window->used;
 }
 
+bool tw_claude_weekly_blocks(const struct tw_claude_window *weekly, time_t now) {
+	return weekly && tw_claude_window_now(weekly, now) >= 100;
+}
+
+double tw_claude_five_hour_usable_now(const struct tw_claude_window *five_hour,
+		const struct tw_claude_window *weekly, time_t now) {
+	double used = tw_claude_window_now(five_hour, now);
+	return used >= 0 && tw_claude_weekly_blocks(weekly, now) ? 100 : used;
+}
+
 char *tw_usage_select_dir(const struct tw_usage_tool *tool, const char *account) {
 	if (account && *account) {
 		return tw_claude_normalize_dir(account);

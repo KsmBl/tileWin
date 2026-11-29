@@ -209,6 +209,8 @@ static const struct cmd_handler command_handlers[] = {
 	{ "taskview", cmd_taskview },
 	{ "theme", cmd_theme },
 	{ "title_format", cmd_title_format },
+	{ "type_key", cmd_type_key },
+	{ "type_text", cmd_type_text },
 	{ "unmark", cmd_unmark },
 	{ "urgent", cmd_urgent },
 	{ "wm_mode", cmd_wm_mode },

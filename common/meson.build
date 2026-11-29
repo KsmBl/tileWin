@@ -28,6 +28,7 @@ lib_sway_common = static_library(
 		'tw_grid.c',
 		'tw_search.c',
 		'tw_textedit.c',
+		'tw_keytype.c',
 		'tw_widgets.c',
 		'twconf.c',
 		'tw_theme.c',
