@@ -456,6 +456,27 @@ static void from_collected(struct agents_state *st, struct source *s) {
 	}
 }
 
+/*
+ * What the account of a Codex folder said when asked (account_checks), when
+ * that is newer than its session logs: Codex not used for a while still has
+ * its limits, and its session logs tell only those of its last answer.
+ */
+static void codex_live(const struct agents_state *st, struct source *s) {
+	for (guint i = 0; st->collected && i < st->collected->limits->len; i++) {
+		const struct agent_limit *l = st->collected->limits->pdata[i];
+		if (l->kind != AGENT_CODEX || !l->live_account || !l->usage.dir ||
+				!s->usage.dir || strcmp(l->usage.dir, s->usage.dir) != 0 ||
+				l->usage.updated <= s->usage.updated) {
+			continue;
+		}
+		s->usage.updated = l->usage.updated;
+		s->usage.five_hour = l->usage.five_hour;
+		s->usage.seven_day = l->usage.seven_day;
+		tw_claude_usage_pace(&s->usage);
+		s->have = true;
+	}
+}
+
 static void reload_source(struct agents_state *st, struct source *s) {
 	if (s->tool) {
 		tw_claude_usage_finish(&s->usage);
@@ -463,6 +484,9 @@ static void reload_source(struct agents_state *st, struct source *s) {
 			s->tool->backfill(s->account.dir, time(NULL)); // once: what it kept before tileWin
 		}
 		s->have = s->tool->read(s->account.dir, &s->usage);
+		if (s->tool == &tw_codex_tool) {
+			codex_live(st, s);
+		}
 		if (s->have && s->usage.updated) {
 			// into the history too (only what differs from its last line goes in)
 			tw_claude_history_add(s->usage.history, &s->usage, s->usage.updated);
@@ -477,9 +501,36 @@ static void reload_source(struct agents_state *st, struct source *s) {
 static gpointer collect_thread(gpointer data) {
 	GAsyncQueue *queue = data;
 	bool checks = GPOINTER_TO_INT(g_async_queue_pop(queue)) == 2;
-	g_async_queue_push(queue, agent_usage_collect(checks));
+	char *codex = g_async_queue_pop(queue);
+	g_async_queue_push(queue, agent_usage_collect(checks, *codex ? codex : NULL));
+	g_free(codex);
 	g_async_queue_unref(queue);
 	return NULL;
+}
+
+/*
+ * The folder of the Codex account the widget shows, "" for none: of several,
+ * the first one logged in (the installed ~/.codex may be there without a login,
+ * next to a portable Codex that has one).
+ */
+static char *codex_folder(const struct agents_state *st) {
+	const char *first = NULL;
+	for (int i = 0; i < st->count; i++) {
+		const struct tw_agent_account *account = &st->src[i].account;
+		if (account->agent != TW_AGENT_CODEX || !account->dir) {
+			continue;
+		}
+		char *auth = g_build_filename(account->dir, "auth.json", NULL);
+		bool login = g_file_test(auth, G_FILE_TEST_EXISTS);
+		g_free(auth);
+		if (login) {
+			return g_strdup(account->dir);
+		}
+		if (!first) {
+			first = account->dir;
+		}
+	}
+	return g_strdup(first ? first : "");
 }
 
 /* What runs here and the accounts that only agentusage.c reads: in a thread of its own. */
@@ -503,12 +554,15 @@ static void collect(struct widget *w, int every) {
 	st->collected_at = now;
 	GAsyncQueue *queue = g_async_queue_new();
 	g_async_queue_push(queue, GINT_TO_POINTER(widget_conf_bool(w, "account_checks", false) ? 2 : 1));
+	g_async_queue_push(queue, codex_folder(st));
 	GThread *thread = g_thread_try_new("agent-usage", collect_thread, g_async_queue_ref(queue),
 		NULL);
 	if (thread) {
 		g_thread_unref(thread);
 		st->pending = queue;
 	} else {
+		g_async_queue_pop(queue);
+		g_free(g_async_queue_pop(queue));
 		g_async_queue_unref(queue);
 		g_async_queue_unref(queue);
 	}
