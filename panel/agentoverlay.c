@@ -803,6 +803,40 @@ static void quota_overlay(struct gadget_ctx *ctx, const struct gadget_palette *p
 	g_array_unref(later);
 }
 
+/* Whether a series can be used now: none of its windows used up. */
+static bool overlay_usable(const struct agent_overlay_series *l, time_t now) {
+	const struct tw_claude_window *windows[] = {
+		l->usage ? &l->usage->five_hour : NULL,
+		l->usage ? &l->usage->seven_day : NULL,
+		l->weekly_gate,
+	};
+	for (size_t i = 0; i < G_N_ELEMENTS(windows); i++) {
+		if (windows[i] && windows[i]->known && tw_claude_window_now(windows[i], now) >= 100) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * The text of a legend entry: grey while what it names is used up. An entry
+ * stands for every series of its name (Antigravity's group: its 5-hour and its
+ * weekly one), so one of them used up is enough.
+ */
+static uint32_t overlay_legend_color(const struct gadget_palette *pal, const GArray *series,
+		const struct agent_overlay_series *entry, time_t now) {
+	if (pal->mono) {
+		return pal->fg; // (no greys)
+	}
+	for (guint i = 0; i < series->len; i++) {
+		const struct agent_overlay_series *l = &g_array_index(series, struct agent_overlay_series, i);
+		if ((l == entry || strcmp(l->name, entry->name) == 0) && !overlay_usable(l, now)) {
+			return pal->dark ? 0x5c5c5cff : 0xa0a0a0ff;
+		}
+	}
+	return pal->fg;
+}
+
 void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal,
 		const GArray *series) {
 	const int inset = 10;
@@ -824,6 +858,7 @@ void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal
 	int cell = width / columns;
 	int legend_y = ctx->height - legend_height - 4;
 	int slot = 0;
+	time_t now = time(NULL);
 	for (guint i = 0; i < series->len; i++) {
 		const struct agent_overlay_series *l = &g_array_index(series, struct agent_overlay_series, i);
 		if (!*l->legend) {
@@ -833,6 +868,7 @@ void agent_overlay_draw(struct gadget_ctx *ctx, const struct gadget_palette *pal
 		int y = legend_y + (slot / columns) * 20;
 		slot++;
 		pd_rect(ctx->cairo, x, y + 8, 8, 4, l->color);
-		pd_text(ctx->cairo, font, l->legend, x + 12, y, cell - 14, 20, pal->fg, PD_LEFT);
+		pd_text(ctx->cairo, font, l->legend, x + 12, y, cell - 14, 20,
+			overlay_legend_color(pal, series, l, now), PD_LEFT);
 	}
 }

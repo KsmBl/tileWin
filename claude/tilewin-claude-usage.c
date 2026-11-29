@@ -931,7 +931,8 @@ struct agy_status_quota {
 static struct agy_status_quota agy_status_quota(json_object *value) {
 	struct agy_status_quota quota = { 0 };
 	double number;
-	if (!value || json_object_get_boolean(status_field(value, "disabled"))) {
+	// (a 5-hour limit is "disabled" while the weekly one is used up: it still tells its values)
+	if (!value) {
 		return quota;
 	}
 	if (status_number(value, "remaining_fraction", &number) && number >= 0 && number <= 1) {
