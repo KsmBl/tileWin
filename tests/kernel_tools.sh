@@ -525,7 +525,7 @@ for t in depmod dkms systemctl kexec bootctl grub-reboot lsblk; do
 echo "$t \$*" >> $calls
 case "$t \$1" in
 "bootctl --print-esp-path") exit 1 ;;
-"systemctl is-enabled") [ -e $work/timer-off ] && exit 1 ;;
+"systemctl is-enabled"|"systemctl is-active") [ -e $work/timer-off ] && exit 1 ;;
 "lsblk "*) echo fakedisk ;;
 esac
 exit 0
@@ -1127,6 +1127,16 @@ check "a build of the updates needs kernel.org's signature" grep -q "signature" 
 K delete 9.9.4-tilewin1 2>/dev/null
 
 : > "$calls"
+# a timer whose link was lost: switched on again at each run (Update now too)
+# and at an installation (auto-timer)
+for how in "auto-run" "auto-timer"; do
+	touch "$work/timer-off"
+	: > "$calls"
+	TILEWIN_KERNEL_AUTO_MANUAL=1 R $how > "$work/out" 2>&1
+	rm -f "$work/timer-off"
+	check "$how switches a timer found off on again" grep -qx "systemctl enable tilewin-kernel-auto.timer" "$calls"
+done
+
 R auto-disable > "$work/out" 2>&1
 check "auto-disable switches them off" grep -qx enabled=no "$sb/etc/tilewin/kernel-auto.conf"
 check "  the timer too" grep -q "^systemctl disable --now tilewin-kernel-auto.timer" "$calls"

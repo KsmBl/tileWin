@@ -22,6 +22,7 @@
 #            restart_for (the packages that want it, by commas), message
 #   list     a line for each update: name, version now, new version, by tabs
 #   log      what the last installation or clean-up printed
+#   history  a line for each check: when, ok or error, how many or why
 set -u
 
 ROOT_HELPER=${TILEWIN_UPDATES_ROOT:-@libexecdir@/tilewin-updates-root}
@@ -178,6 +179,17 @@ wants_restart() { restart_packages "$1" | grep -q .; }
 
 boot_id() { cat /proc/sys/kernel/random/boot_id 2>/dev/null; }
 
+# A line for each check in $STATE/history, the last 200: when, how it went
+# (ok and how many updates, or error and why, after how many tries), so that a
+# check that failed in the night can be looked at in the morning.
+remember() { # result text
+	local h=$STATE/history
+	printf '%s\t%s\t%s\n' "$(date '+%F %T')" "$1" "$2" >> "$h"
+	if [ "$(grep -c . "$h")" -gt 250 ]; then
+		tail -n 200 "$h" > "$h.new" && mv -f "$h.new" "$h"
+	fi
+}
+
 # ---------- the commands ----------
 
 check() {
@@ -197,6 +209,7 @@ check() {
 	done
 	if [ $rc != 0 ]; then
 		rm -f "$tmp"
+		remember error "${err:-the package manager could not be asked} (tries: $try)"
 		set_status state=error message="${err:-the package manager could not be asked}" \
 			checked="$(date +%s)"
 		return 1
@@ -204,6 +217,7 @@ check() {
 	mv -f "$tmp" "$STATE/list"
 	local count sum
 	count=$(grep -c . "$STATE/list")
+	remember ok "$count updates$([ "$try" -gt 1 ] && echo " (tries: $try)")"
 	sum=$(cksum < "$STATE/list" | cut -d' ' -f1)
 	read_status
 	# a restart an installation asked for counts until the computer has restarted

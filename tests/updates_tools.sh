@@ -130,6 +130,8 @@ answer 0 "firefox 133.0-1 -> 134.0-1"
 touch "$work/fail-once"
 bash "$tool" check --quiet
 check "a mirror out of reach for a moment: tried again, no error" '[ "$(value state)" = idle ] && [ "$(value count)" = 1 ]'
+check "the checks are in the history: the failed one with why, the one tried again" \
+	'grep -qP "\terror\tfailed retrieving file .extra.db. .* \(tries: 3\)$" "$state/history" && grep -qP "\tok\t1 updates \(tries: 2\)$" "$state/history"'
 answer 2
 bash "$tool" check --quiet
 # without a tool: the stand-ins and the plain tools alone in PATH, so that the

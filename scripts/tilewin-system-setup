@@ -53,6 +53,10 @@ if command -v systemctl >/dev/null 2>&1; then
 		"$prefix/libexec/tilewin-dns-apply" enable ||
 			echo "could not send the DNS of this computer through the service" >&2
 	fi
+	# the automatic kernel updates, when on: their timer is set (it may have been lost)
+	if [ -x "$prefix/libexec/tilewin-kernel-root" ]; then
+		"$prefix/libexec/tilewin-kernel-root" auto-timer >/dev/null 2>&1 || true
+	fi
 fi
 
 # Display managers only look in /usr/share/wayland-sessions.
