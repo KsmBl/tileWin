@@ -5,7 +5,11 @@
 #  - after the idle time every screen is off;
 #  - a screen plugged in while they are off comes on by itself within a few
 #    seconds, the others stay off;
-#  - a key turns the screens on again, but not the one turned off by hand.
+#  - a key turns the screens on again, but not the one turned off by hand;
+#  - get_outputs tells which are off for the idle time (tw_blanked);
+#  - the screen turned off by hand comes on again by hand;
+#  - the next idle time turns off every screen, the one plugged in too;
+#  - a screen pulled out while it is still tried again leaves nothing behind.
 #
 # usage: display_power.sh <build dir> <source dir>
 set -u
@@ -93,6 +97,12 @@ for o in sorted(json.load(sys.stdin), key=lambda o: o["name"]):
 print(" ".join(out))'
 }
 state_of() { screens | tr ' ' '\n' | sed -n "s/^$1://p"; }
+# the screens off only for the idle time, the lid or the power key (tw_blanked)
+blanked() {
+	ipc -t get_outputs | python3 -I -c '
+import json, sys
+print(" ".join(sorted(o["name"] for o in json.load(sys.stdin) if o.get("tw_blanked"))))'
+}
 # waits up to <seconds> for <name> to be <state>
 wait_for() {
 	attempt=0
@@ -128,6 +138,34 @@ echo "after a key: $(screens)"
 [ "$(state_of HEADLESS-1)" = on ] || fail "a key did not turn the screen on again"
 [ "$(state_of HEADLESS-3)" = on ] || fail "the screen plugged in went off after a key"
 [ "$(state_of HEADLESS-2)" = off ] || fail "the screen turned off by hand came on with the others"
+[ -z "$(blanked)" ] || fail "screens are still reported as off for the idle time: $(blanked)"
+
+# the screen turned off by hand comes on again by hand
+ipc output HEADLESS-2 power on >/dev/null
+wait_for HEADLESS-2 on 3 || fail "the screen turned off by hand did not come on again by hand"
+
+# the next idle time turns off every screen, also the one plugged in, and get_outputs
+# tells they are off for the idle time
+sleep 3
+echo "idle again: $(screens)"
+for name in HEADLESS-1 HEADLESS-2 HEADLESS-3; do
+	[ "$(state_of $name)" = off ] || fail "$name did not go off the second idle time"
+done
+[ "$(blanked)" = "HEADLESS-1 HEADLESS-2 HEADLESS-3" ] ||
+	fail "get_outputs does not tell the screens are off for the idle time: $(blanked)"
+wake
+for name in HEADLESS-1 HEADLESS-2 HEADLESS-3; do
+	[ "$(state_of $name)" = on ] || fail "$name did not come on after the second idle time"
+done
+
+# a screen pulled out while it is still being tried again (1, 3 and 7 s after it
+# came) leaves nothing behind that fires later
+ipc create_output >/dev/null
+wait_for HEADLESS-4 on 5 || fail "the fourth screen did not come"
+ipc output HEADLESS-4 unplug >/dev/null
+sleep 8
+ipc -t get_version >/dev/null 2>&1 || fail "tileWin died after a screen was pulled out"
+[ -z "$(state_of HEADLESS-4)" ] || fail "the screen pulled out is still there"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures check(s) failed"
