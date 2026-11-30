@@ -5,6 +5,8 @@
 #    and keeps the rest of settings.json; a settings.json it cannot read stays;
 #  - the status line it becomes writes down rate_limits of the JSON Claude Code
 #    hands it, runs the old status line with the same input and shows its output;
+#    an old status line that hands the input to tileWin again runs once, also
+#    when it took the place of tileWin's;
 #  - a window not in the input keeps what was written down before;
 #  - "disconnect" gives back the old status line and forgets the values;
 #  - the widget on the taskbar draws the values, and again when they change;
@@ -236,6 +238,38 @@ send_week e 32 "$new_account_week"
 "$tool" list | grep -q '7d 32%' || fail "the switched account inherited the old weekly usage"
 tail -n 1 "$history" | grep -q " 32.0 $new_account_week\$" ||
 	fail "the history did not record the switched account's quota"
+
+# ---- a status line that hands its input to tileWin again runs once, not without
+# end (like a status bar that feeds tileWin): kept as the old one, or put in
+# place of tileWin's while tileWin still keeps it as the old one
+cat > "$work/feeder" <<EOF
+#!/bin/sh
+echo run >> "$work/feeder.log"
+"$tool" statusline --dir "$claude" >/dev/null
+echo feeder
+EOF
+chmod +x "$work/feeder"
+kept=$XDG_STATE_HOME/tileWin/claude-usage/$(printf %s "$claude" | tr / -).json
+[ -f "$kept" ] || fail "the old status line is not kept in $kept"
+cp "$kept" "$work/kept.json"
+cp "$claude/settings.json" "$work/settings.json"
+printf '{"type":"command","command":"%s"}\n' "$work/feeder" > "$kept"
+rm -f "$work/feeder.log"
+shown=$(printf '%s' "$input" | timeout 10 sh -c "$command")
+[ "$shown" = feeder ] || fail "the old status line feeding tileWin was not shown: $shown"
+[ "$(wc -l < "$work/feeder.log")" -eq 1 ] ||
+	fail "the old status line feeding tileWin ran $(wc -l < "$work/feeder.log") times"
+python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d["statusLine"]["command"] = sys.argv[2]; json.dump(d, open(sys.argv[1], "w"))' \
+	"$claude/settings.json" "$work/feeder"
+rm -f "$work/feeder.log"
+shown=$(printf '%s' "$input" | timeout 10 "$work/feeder")
+[ "$shown" = feeder ] || fail "the status line in place of tileWin's was not shown: $shown"
+[ "$(wc -l < "$work/feeder.log")" -eq 1 ] ||
+	fail "the status line in place of tileWin's ran $(wc -l < "$work/feeder.log") times"
+sleep 0.3
+pgrep -f "$work/feeder" >/dev/null && fail "status lines are still running after it"
+cp "$work/kept.json" "$kept"
+cp "$work/settings.json" "$claude/settings.json"
 
 # ---- disconnect
 "$tool" disconnect "$claude" >/dev/null || fail "disconnect failed"

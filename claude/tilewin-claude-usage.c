@@ -321,6 +321,9 @@ static char *previous_command(const char *dir) {
 	return out;
 }
 
+/* Set for the old status line run by the status line of tileWin. */
+#define NESTED_ENV "TILEWIN_CLAUDE_STATUSLINE"
+
 /* Runs the old status line with the same input; its output is the status line. */
 static int run_previous(const char *command, const char *input, size_t len) {
 	int fds[2];
@@ -337,6 +340,10 @@ static int run_previous(const char *command, const char *input, size_t len) {
 		close(fds[1]);
 		dup2(fds[0], STDIN_FILENO);
 		close(fds[0]);
+		// a status line that hands its input to tileWin again finds this
+		// and is not run once more by it: the two would start each other
+		// without end
+		setenv(NESTED_ENV, "1", 1);
 		execl("/bin/sh", "sh", "-c", command, (char *)NULL);
 		_exit(127);
 	}
@@ -386,7 +393,12 @@ static int cmd_statusline(int argc, char **argv) {
 	if (input && dir) {
 		record(dir, input, len);
 	}
-	char *previous = dir ? previous_command(dir) : NULL;
+	// The old status line is run only when Claude Code runs tileWin's: not
+	// when that one runs tileWin again (it is the old one itself), nor when
+	// another status line took the place of tileWin's and hands it the input
+	// (the kept command may be that status line, which would run it again).
+	bool nested = getenv(NESTED_ENV) != NULL;
+	char *previous = dir && !nested && tw_claude_connected(dir) ? previous_command(dir) : NULL;
 	int ret = 0;
 	if (previous) {
 		ret = run_previous(previous, input ? input : "", len);
