@@ -74,6 +74,14 @@ struct sway_output {
 	bool allow_tearing;
 	bool hdr;
 
+	// dark while the screens are off for the idle time, the lid or the power
+	// key (wm/power.c), whatever its own config says; a screen plugged in
+	// meanwhile is not
+	bool tw_blanked;
+	// a screen just plugged in that did not light is tried again (wm/power.c)
+	struct wl_event_source *tw_light_retry;
+	int tw_light_tries;
+
 	struct wlr_scene_tree *tw_wallpaper;
 	int tw_wallpaper_generation;
 	int tw_wallpaper_width, tw_wallpaper_height;

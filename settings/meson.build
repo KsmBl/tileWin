@@ -3,6 +3,7 @@ tilewin_settings = executable(
 		'backup.c',
 		'confdoc.c',
 		'devices.c',
+		'displays_conf.c',
 		'ipc.c',
 		'main.c',
 		'themecss.c',

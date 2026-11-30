@@ -74,6 +74,10 @@ int tw_ipc_can_nice(void);
 bool tw_ipc_command(const char *command, char **error);
 /* A field of the get_tilewin reply. Newly allocated, NULL if not running. */
 char *tw_ipc_state(const char *key);
+/* Calls changed each time tileWin sends one of events (a JSON list, e.g.
+ * "[\"output\"]"), for as long as it runs; the source id, 0 when it could not
+ * subscribe. */
+guint tw_ipc_watch(const char *events, void (*changed)(gpointer data), gpointer data);
 
 /* A screen in use, for settings that can differ from screen to screen. */
 struct tw_screen {

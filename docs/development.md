@@ -52,6 +52,9 @@ ends up settable only by hand. The `gui` suite starts a nested tileWin and:
   not snap while the outer edge does, that unplugging a screen brings its
   windows onto the desktop on view and plugging it back sends them home as they
   were, and that show desktop clears both screens;
+- turns one of two screens off by hand, lets the screens go off after the idle
+  time and plugs in a third, which comes on by itself while the others stay
+  off; a key then turns them on again, but not the one turned off by hand;
 - snaps terminals side by side and in quarters and checks that dragging the
   line between them resizes the windows on both sides and keeps them snapped,
   that a window snapped next to them takes the rest of the width, and that an

@@ -1,5 +1,6 @@
 #define _GNU_SOURCE // struct ucred
 #include <errno.h>
+#include <glib-unix.h>
 #include <json.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -132,6 +133,71 @@ char *tw_ipc_request(uint32_t type, const char *payload) {
 	}
 	close(fd);
 	return reply;
+}
+
+struct ipc_watch {
+	int fd;
+	void (*changed)(gpointer data);
+	gpointer data;
+};
+
+static void watch_free(gpointer data) {
+	struct ipc_watch *watch = data;
+	close(watch->fd);
+	g_free(watch);
+}
+
+static gboolean on_watch_readable(gint fd, GIOCondition condition, gpointer data) {
+	struct ipc_watch *watch = data;
+	char header[14];
+	if ((condition & (G_IO_HUP | G_IO_ERR)) || !read_all(fd, header, sizeof(header))) {
+		return G_SOURCE_REMOVE; // tileWin ended
+	}
+	uint32_t len, type;
+	memcpy(&len, header + 6, 4);
+	memcpy(&type, header + 10, 4);
+	char *payload = g_malloc(len + 1);
+	bool ok = read_all(fd, payload, len);
+	g_free(payload);
+	if (!ok) {
+		return G_SOURCE_REMOVE;
+	}
+	if (type & 0x80000000u) { // an event, not the reply to subscribing
+		watch->changed(watch->data);
+	}
+	return G_SOURCE_CONTINUE;
+}
+
+guint tw_ipc_watch(const char *events, void (*changed)(gpointer data), gpointer data) {
+	char *path = socket_path();
+	if (!path) {
+		return 0;
+	}
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	struct sockaddr_un addr = { .sun_family = AF_UNIX };
+	g_strlcpy(addr.sun_path, path, sizeof(addr.sun_path));
+	g_free(path);
+	if (fd < 0) {
+		return 0;
+	}
+	uint32_t len = strlen(events), type = IPC_SUBSCRIBE;
+	char header[14];
+	memcpy(header, ipc_magic, sizeof(ipc_magic));
+	memcpy(header + 6, &len, 4);
+	memcpy(header + 10, &type, 4);
+	struct timeval tv = { .tv_sec = 3 }; // an event that stops halfway does not hang the window
+	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
+			!write_all(fd, header, sizeof(header)) || !write_all(fd, events, len)) {
+		close(fd);
+		return 0;
+	}
+	struct ipc_watch *watch = g_new0(struct ipc_watch, 1);
+	watch->fd = fd;
+	watch->changed = changed;
+	watch->data = data;
+	return g_unix_fd_add_full(G_PRIORITY_DEFAULT, fd, G_IO_IN | G_IO_HUP | G_IO_ERR,
+		on_watch_readable, watch, watch_free);
 }
 
 bool tw_ipc_available(void) {

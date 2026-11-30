@@ -30,6 +30,15 @@
  *       that was asked for (the power key, the lid, a menu, systemctl): a
  *       delay inhibitor holds logind back until the lock screen is up.
  *
+ * Turning the screens off for the idle time, the lid or the power key darkens
+ * the screens there are (tw_blanked) and leaves their configs alone, so a
+ * screen turned off by hand ("output … power off|disable") stays off when they
+ * come on again. A screen plugged in while they are off comes on all the same;
+ * with the lid closed and not docked it takes over from the built-in screen.
+ * A screen plugged in that does not light (a modeset that failed, the link of
+ * a new DisplayPort screen) is tried again 1, 3 and 7 seconds after it came,
+ * unless its config turns it off.
+ *
  * Input only records a timestamp; a single timer wakes up at the next
  * deadline and checks the time since the last input.
  */
@@ -76,6 +85,8 @@ static const char *const action_names[] = { "default", "nothing", "sleep", "hibe
 #define SLEEP_LOCK_TIMEOUT_MS 3000
 // after the lock is up, so the lock screen is drawn before the picture freezes
 #define SLEEP_LOCK_SETTLE_MS 300
+// a screen plugged in that did not light is tried again this often: 1, 3 and 7 s after it came
+#define LIGHT_TRIES 3
 // how long the power key does nothing after waking up or after asking for a sleep
 #define POWER_KEY_REST_MS 5000
 
@@ -88,6 +99,7 @@ static struct {
 	bool done[TW_IDLE_STAGES]; // the stage ran since the last input
 	struct wlr_scene_tree *dim;
 	bool idle_screen_off;
+	int blanked; // why the screens are off: BLANK_IDLE | BLANK_LID
 	bool lid_closed;
 	char *lid_disabled_output; // internal screen turned off while docked
 	bool lid_screen_off;
@@ -281,6 +293,33 @@ static bool saver_end(void) {
 	return true;
 }
 
+enum { BLANK_IDLE = 1, BLANK_LID = 2 };
+
+/* Darkens every screen there is now; their configs stay as they are. */
+static void blank_screens(int reason) {
+	power.blanked |= reason;
+	struct sway_output *output;
+	wl_list_for_each(output, &root->all_outputs, link) {
+		if (output != root->fallback_output) {
+			output->tw_blanked = true;
+		}
+	}
+	request_modeset();
+}
+
+/* The screens come on again once nothing keeps them off, as their configs say. */
+static void unblank_screens(int reason) {
+	power.blanked &= ~reason;
+	if (power.blanked) {
+		return;
+	}
+	struct sway_output *output;
+	wl_list_for_each(output, &root->all_outputs, link) {
+		output->tw_blanked = false;
+	}
+	request_modeset();
+}
+
 static void run_stage(enum tw_idle_stage stage) {
 	switch (stage) {
 	case TW_IDLE_DIM:
@@ -289,7 +328,7 @@ static void run_stage(enum tw_idle_stage stage) {
 	case TW_IDLE_SCREEN_OFF:
 		saver_end(); // nobody sees it any more
 		lock_session(); // so the screen comes on again locked
-		run_command("output * power off");
+		blank_screens(BLANK_IDLE);
 		power.idle_screen_off = true;
 		break;
 	case TW_IDLE_LOCK:
@@ -360,9 +399,7 @@ static void wake(void) {
 	undim();
 	if (power.idle_screen_off) {
 		power.idle_screen_off = false;
-		if (!power.lid_screen_off) {
-			run_command("output * power on");
-		}
+		unblank_screens(BLANK_IDLE); // they stay off while the lid keeps them so
 	}
 	memset(power.done, 0, sizeof(power.done));
 }
@@ -605,6 +642,8 @@ static struct sway_output *internal_output(bool *docked) {
 	return internal;
 }
 
+static void disable_internal_for_lid(struct sway_output *internal);
+
 void tw_power_lid(bool closed) {
 	if (closed == power.lid_closed) {
 		return;
@@ -623,7 +662,7 @@ void tw_power_lid(bool closed) {
 		}
 		if (power.lid_screen_off) {
 			power.lid_screen_off = false;
-			run_command("output * power on");
+			unblank_screens(BLANK_LID);
 		}
 		return;
 	}
@@ -640,15 +679,70 @@ void tw_power_lid(bool closed) {
 	}
 	// screen_off
 	if (docked && internal && internal->enabled) {
-		free(power.lid_disabled_output);
-		power.lid_disabled_output = strdup(internal->wlr_output->name);
-		char *cmd = format_str("output \"%s\" disable", internal->wlr_output->name);
-		run_command(cmd);
-		free(cmd);
+		disable_internal_for_lid(internal);
 	} else {
 		power.lid_screen_off = true;
 		lock_session();
-		run_command("output * power off");
+		blank_screens(BLANK_LID);
+	}
+}
+
+/* ---------- screens plugged in ---------- */
+
+static void disable_internal_for_lid(struct sway_output *internal) {
+	free(power.lid_disabled_output);
+	power.lid_disabled_output = strdup(internal->wlr_output->name);
+	char *cmd = format_str("output \"%s\" disable", internal->wlr_output->name);
+	run_command(cmd);
+	free(cmd);
+}
+
+static int handle_light_retry(void *data) {
+	struct sway_output *output = data;
+	struct output_config *oc = find_output_config(output);
+	bool wanted = oc && oc->enabled != 0 && oc->power != 0; // tw_blanked gives power 0
+	free_output_config(oc);
+	if (!wanted || output->wlr_output->enabled || output->tw_light_tries >= LIGHT_TRIES) {
+		wl_event_source_remove(output->tw_light_retry);
+		output->tw_light_retry = NULL;
+		return 0;
+	}
+	output->tw_light_tries++;
+	sway_log(SWAY_INFO, "Screen %s plugged in is still dark, trying again (%d)",
+		output->wlr_output->name, output->tw_light_tries);
+	request_modeset();
+	wl_event_source_timer_update(output->tw_light_retry, 1000 << output->tw_light_tries);
+	return 0;
+}
+
+void tw_power_output_added(struct sway_output *output) {
+	if (power.lid_screen_off && power.lid_closed &&
+			!internal_output_name(output->wlr_output->name)) {
+		// docked now: the built-in screen behind the closed lid stays off, the
+		// new one takes over, the session still locked
+		struct sway_output *other;
+		wl_list_for_each(other, &root->all_outputs, link) {
+			if (other != root->fallback_output && other->enabled &&
+					internal_output_name(other->wlr_output->name)) {
+				disable_internal_for_lid(other);
+				break;
+			}
+		}
+		power.lid_screen_off = false;
+		unblank_screens(BLANK_LID);
+	}
+	output->tw_light_tries = 0;
+	output->tw_light_retry = wl_event_loop_add_timer(server.wl_event_loop,
+		handle_light_retry, output);
+	if (output->tw_light_retry) {
+		wl_event_source_timer_update(output->tw_light_retry, 1000);
+	}
+}
+
+void tw_power_output_removed(struct sway_output *output) {
+	if (output->tw_light_retry) {
+		wl_event_source_remove(output->tw_light_retry);
+		output->tw_light_retry = NULL;
 	}
 }
 
@@ -691,7 +785,7 @@ bool tw_power_key(bool pressed) {
 		// screen_off: like idling, the next input turns the screens on again, locked
 		power.idle_screen_off = true;
 		lock_session();
-		run_command("output * power off");
+		blank_screens(BLANK_IDLE);
 	}
 	return true;
 }
