@@ -172,8 +172,18 @@ done_file=$(grep -l tw-idle-test.desktop "$XDG_RUNTIME_DIR"/tilewin-idle-started
 # the taskbar restarts in the same session: not started a second time
 ipc '[title="^behind"] kill' >/dev/null 2>&1
 wait_until 10 sh -c "[ -z \"\$('$work/window' behind pid)\" ]"
-pkill -f "^$panel" 2>/dev/null
-wait_until 10 pgrep -f "^$panel" >/dev/null || fail "the taskbar did not come back"
+# only this session's taskbar: the other tests running beside this one have
+# taskbars of the same program
+own_panel() {
+	for p in $(pgrep -f "^$panel"); do
+		tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qxF "SWAYSOCK=$sock" && echo "$p"
+	done
+}
+before=$(own_panel)
+[ -n "$before" ] || fail "the taskbar of the session is not found"
+[ -n "$before" ] && kill $before 2>/dev/null
+panel_back() { now=$(own_panel); [ -n "$now" ] && [ "$now" != "$before" ]; }
+wait_until 10 panel_back || fail "the taskbar did not come back"
 sleep 5
 [ -z "$(window behind pid)" ] || fail "started again in the same session"
 

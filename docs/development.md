@@ -14,7 +14,10 @@ All tests run side by side, as many at once as the computer has cores
 own, with its own config, state, socket and temporary folder, and learns its
 Wayland display from a file the nested session writes, never by looking for a
 new socket, which another test may have just made. A new test has to keep it
-so. The whole run takes about three minutes with 28 at once, the `unit` suite about
+so, and must never touch what belongs to another test (kill only its own
+processes, found by its own socket or folder, not by the program's name). No
+test runs alone; the longest ones (`priority: 10`) start first so that none is
+left for the end. The whole run takes under two minutes with 28 at once, the `unit` suite about
 a minute; while working on one thing, run only its tests by name
 (`meson test -C build-release portal flyout-keyboard`), and everything before a
 commit.

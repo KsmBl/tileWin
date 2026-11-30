@@ -26,6 +26,12 @@ rm -f "$address"
 TILEWIN_WAYLAND_SOCKET=wayland-tw-test-$$
 export TILEWIN_WAYLAND_SOCKET
 
+# The bus of each session starts an accessibility bus of its own, and they all
+# put their socket at the same place in XDG_RUNTIME_DIR: with many sessions at
+# once GTK finds the one another session has just taken away, and complains.
+# No test looks at accessibility.
+export GTK_A11Y=none NO_AT_BRIDGE=1
+
 # the guard of the ports would change the firewall of the computer (pkexec):
 # off, unless a test hands it a helper of its own (TILEWIN_PORTS_GUARD)
 if [ -z "${TILEWIN_PORTS_GUARD:-}" ]; then

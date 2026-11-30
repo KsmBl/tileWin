@@ -488,6 +488,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 300,
 )
 
@@ -516,6 +517,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 300,
 )
 
@@ -605,6 +607,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 300,
 )
 
@@ -658,8 +661,6 @@ test(
 	env: saver_gui_env,
 	suite: 'gui',
 	timeout: 300,
-	# heavy on the screen and its timing: alone, not beside the others
-	is_parallel: false,
 )
 
 test(
@@ -669,6 +670,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 300,
 )
 
@@ -679,6 +681,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 300,
 )
 
@@ -702,6 +705,7 @@ if gdk_pixbuf.found()
 			depends: [count_content],
 			env: saver_gui_env,
 			suite: 'gui',
+			priority: 10, # one of the longest: started first, not left for the end
 			timeout: 300,
 		)
 	endforeach
@@ -713,6 +717,7 @@ if gdk_pixbuf.found()
 		depends: [pointer_tool, count_content],
 		env: saver_gui_env,
 		suite: 'gui',
+		priority: 10, # one of the longest: started first, not left for the end
 			timeout: 300,
 	)
 
@@ -733,6 +738,7 @@ if gdk_pixbuf.found()
 		depends: [keyboard_tool, count_content],
 		env: saver_gui_env,
 		suite: 'gui',
+		priority: 10, # one of the longest: started first, not left for the end
 			timeout: 120,
 	)
 
@@ -754,6 +760,7 @@ if gdk_pixbuf.found()
 			depends: [pointer_tool, count_content],
 			env: saver_gui_env,
 			suite: 'gui',
+			priority: 10, # one of the longest: started first, not left for the end
 			timeout: 240,
 		)
 	endforeach
@@ -797,8 +804,6 @@ test(
 	env: saver_gui_env,
 	suite: 'gui',
 	timeout: 120,
-	# measures how little the taskbar works while idle: alone, not beside the others
-	is_parallel: false,
 )
 
 test(
@@ -807,9 +812,8 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 180,
-	# heavy on the screen and its timing: alone, not beside the others
-	is_parallel: false,
 )
 
 test(
@@ -820,8 +824,6 @@ test(
 	env: saver_gui_env,
 	suite: 'gui',
 	timeout: 120,
-	# heavy on the screen and its timing: alone, not beside the others
-	is_parallel: false,
 )
 
 test(
@@ -840,6 +842,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 240,
 )
 
@@ -860,6 +863,7 @@ test(
 	depends: [pointer_tool, keyboard_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 150,
 )
 
@@ -879,6 +883,7 @@ test(
 	depends: [pointer_tool, keyboard_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 150,
 )
 
@@ -918,6 +923,7 @@ if python.found()
 		find_program('kernel_tools.sh'),
 		args: [tilewin_kernel, tilewin_kernel_root, meson.project_source_root()],
 		suite: 'unit',
+		priority: 10, # one of the longest: started first, not left for the end
 		timeout: 120,
 	)
 
@@ -944,6 +950,7 @@ if python.found()
 		python,
 		args: [files('dns_service.py'), tilewin_dnsd],
 		suite: 'unit',
+		priority: 10, # one of the longest: started first, not left for the end
 		timeout: 300,
 	)
 
@@ -1030,8 +1037,6 @@ test(
 	depends: [pointer_tool],
 	suite: 'gui',
 	timeout: 90,
-	# heavy on the screen and its timing: alone, not beside the others
-	is_parallel: false,
 )
 
 test(
@@ -1051,6 +1056,7 @@ test(
 	env: saver_gui_env,
 	depends: [pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1158,6 +1164,7 @@ test(
 	env: saver_gui_env,
 	depends: [pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1206,6 +1213,7 @@ test(
 	env: saver_gui_env,
 	depends: [keyboard_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1281,6 +1289,7 @@ test(
 	env: saver_gui_env,
 	depends: [dm_fake, keyboard_tool, pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 180,
 )
 
@@ -1291,9 +1300,10 @@ test(
 	env: saver_gui_env,
 	depends: [pointer_tool],
 	suite: 'gui',
-	timeout: 120,
-	# heavy on the screen and its timing: alone, not beside the others
+	# not beside the others (fails or hangs when many run at once): alone, at the end
 	is_parallel: false,
+	priority: -100,
+	timeout: 120,
 )
 
 test(
@@ -1311,6 +1321,7 @@ test(
 	env: saver_gui_env,
 	depends: [pointer_tool, keyboard_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1349,6 +1360,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 90,
 )
 
@@ -1359,6 +1371,7 @@ test(
 	depends: [pointer_tool],
 	env: saver_gui_env,
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1411,6 +1424,7 @@ if gdk_pixbuf.found()
 			depends: [keyboard_tool, count_content],
 			env: saver_gui_env,
 			suite: 'gui',
+			priority: 10, # one of the longest: started first, not left for the end
 			timeout: 300,
 		)
 	endforeach
@@ -1432,9 +1446,10 @@ if gdk_pixbuf.found()
 		depends: [count_content, pointer_tool],
 		env: saver_gui_env,
 		suite: 'gui',
-			timeout: 60,
-		# heavy on the screen and its timing: alone, not beside the others
+		# not beside the others (fails or hangs when many run at once): alone, at the end
 		is_parallel: false,
+		priority: -100,
+			timeout: 60,
 	)
 
 	test(
@@ -1499,6 +1514,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 180,
 )
 
@@ -1535,6 +1551,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1597,6 +1614,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [pointer_tool, keyboard_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 90,
 )
 
@@ -1615,6 +1633,7 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )
 
@@ -1632,6 +1651,7 @@ test(
 	find_program('agent_resume.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 90,
 )
 
@@ -1704,5 +1724,6 @@ test(
 	args: [meson.project_build_root(), meson.project_source_root()],
 	depends: [keyboard_tool, pointer_tool],
 	suite: 'gui',
+	priority: 10, # one of the longest: started first, not left for the end
 	timeout: 120,
 )

@@ -40,6 +40,7 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
 	exit 77
 fi
 
+. "$(dirname "$0")/wait.sh"
 work=$(mktemp -d)
 sock=$XDG_RUNTIME_DIR/tw-set-bt-$$.sock
 export XDG_CONFIG_HOME=$work/config XDG_STATE_HOME=$work/state
@@ -271,8 +272,7 @@ if window_there; then
 	[ "$searching" -gt $((before + 500)) ] || fail "the devices found are not listed"
 	# there, unchanged by the rows below it
 	"$pointer" 1280 800 click "$search_x" "$search_y"
-	sleep 1.5
-	grep -q StopDiscovery "$work/calls" || fail "the click on Stop did not reach BlueZ"
+	wait_until 10 grep -q StopDiscovery "$work/calls" || fail "the click on Stop did not reach BlueZ"
 	window_there || fail "the window went down when the search stopped"
 fi
 
