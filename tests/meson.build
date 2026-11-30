@@ -899,6 +899,16 @@ test(
 	timeout: 60,
 )
 
+# the FUSE file systems that stopped answering cut off before sleeping, with a
+# fusectl, mountinfo, umount and systemctl of its own
+test(
+	'sleep-unstick',
+	find_program('sleep_unstick.sh'),
+	args: [tilewin_sleep_unstick],
+	suite: 'unit',
+	timeout: 60,
+)
+
 python = find_program('python3', required: false)
 if python.found()
 	# a kernel tree, a mirror, a root and boot loaders of its own: nothing is

@@ -1,0 +1,120 @@
+#!/bin/bash
+# Before the computer sleeps or hibernates, the file systems in user space
+# (FUSE: gvfs, the portal's documents, sshfs, ...) that stopped answering are
+# cut off. A program waiting for such a file system cannot be stopped, and the
+# kernel gives up sleeping when one cannot: "Freezing user space processes
+# failed ... Device or resource busy", and a laptop on an empty battery runs
+# out instead of hibernating. A gvfs that hung (left behind by programs that
+# mounted test folders) did that for days.
+#
+# A connection is found stuck when requests wait in it all along a few seconds
+# and none of them is answered (the number waiting never goes down). It is
+# aborted (its programs get an error instead of waiting), its mount is taken
+# away, and a gvfs cut off this way is started again for its user once the
+# computer is back. File systems that answer are not touched, and sleeping is
+# never held up by this: what it does is said in the journal.
+#
+# usage: tilewin-sleep-unstick pre|post
+#  (tilewin-sleep-unstick.service runs it before sleep.target and after it)
+# For the tests: TILEWIN_FUSECTL, TILEWIN_MOUNTINFO, TILEWIN_SLEEP_STATE,
+# TILEWIN_FUSE_WAIT_S, TILEWIN_FUSE_STEP_S, TILEWIN_UMOUNT, TILEWIN_SYSTEMCTL.
+set -u
+
+ctl=${TILEWIN_FUSECTL:-/sys/fs/fuse/connections}
+mountinfo=${TILEWIN_MOUNTINFO:-/proc/self/mountinfo}
+state=${TILEWIN_SLEEP_STATE:-/run/tilewin-sleep}
+wait_s=${TILEWIN_FUSE_WAIT_S:-10}
+step_s=${TILEWIN_FUSE_STEP_S:-0.25}
+umount_cmd=${TILEWIN_UMOUNT:-umount}
+systemctl_cmd=${TILEWIN_SYSTEMCTL:-systemctl}
+
+waiting() { # connection dir
+	local n=0
+	{ read -r n < "$1/waiting"; } 2>/dev/null
+	[[ $n =~ ^[0-9]+$ ]] || n=0
+	echo "$n"
+}
+
+# the mounts of a connection: "mount point<TAB>type<TAB>user id" per line
+mounts_of() { # connection number
+	awk -v dev="0:$1" '
+		$3 == dev {
+			point = $5; type = ""; uid = ""
+			for (i = 6; i <= NF; i++) if ($i == "-") { type = $(i + 1); opts = $(i + 3); break }
+			if (match(opts, /user_id=[0-9]+/)) uid = substr(opts, RSTART + 8, RLENGTH - 8)
+			print point "\t" type "\t" uid
+		}' "$mountinfo" 2>/dev/null
+}
+
+pre() {
+	local -A low=()
+	local c n
+	for c in "$ctl"/*; do
+		[[ -e $c/waiting ]] || continue
+		n=$(waiting "$c")
+		((n > 0)) && low[$c]=$n
+	done
+	((${#low[@]})) || return 0
+
+	local steps i
+	steps=$(awk -v w="$wait_s" -v s="$step_s" 'BEGIN { n = int(w / s); print n < 1 ? 1 : n }')
+	for ((i = 0; i < steps && ${#low[@]} > 0; i++)); do
+		sleep "$step_s"
+		for c in "${!low[@]}"; do
+			n=$(waiting "$c")
+			# one answer is enough to show that it still works
+			if ((n < low[$c])); then
+				unset 'low[$c]'
+			fi
+		done
+	done
+
+	local id point type uid
+	for c in "${!low[@]}"; do
+		id=${c##*/}
+		n=$(waiting "$c")
+		if ! echo 1 > "$c/abort" 2>/dev/null; then
+			echo "FUSE connection $id: $n requests unanswered for ${wait_s} s, could not be aborted" >&2
+			continue
+		fi
+		local found=0
+		while IFS=$'\t' read -r point type uid; do
+			[[ -n $point ]] || continue
+			found=1
+			point=$(printf '%b' "$point") # \040 and the like of mountinfo
+			echo "$point ($type): $n requests unanswered for ${wait_s} s, cut off so that the computer can sleep"
+			"$umount_cmd" -l "$point" 2>/dev/null ||
+				echo "$point could not be taken away" >&2
+			if [[ $type == fuse.gvfsd-fuse && -n $uid ]]; then
+				mkdir -p "$state" && echo "$uid" >> "$state/gvfs"
+			fi
+		done < <(mounts_of "$id")
+		((found)) ||
+			echo "FUSE connection $id: $n requests unanswered for ${wait_s} s, cut off so that the computer can sleep"
+	done
+	return 0
+}
+
+post() {
+	[[ -f $state/gvfs ]] || return 0
+	local uid user
+	for uid in $(sort -u "$state/gvfs"); do
+		user=$(getent passwd "$uid" | cut -d: -f1)
+		[[ -n $user ]] || continue
+		"$systemctl_cmd" --user -M "$user@" --no-block restart gvfs-daemon.service 2>/dev/null &&
+			echo "gvfs of $user started again" ||
+			echo "gvfs of $user could not be started again" >&2
+	done
+	rm -f "$state/gvfs"
+	return 0
+}
+
+case ${1:-} in
+pre) pre ;;
+post) post ;;
+*)
+	echo "usage: ${0##*/} pre|post" >&2
+	exit 2
+	;;
+esac
+exit 0

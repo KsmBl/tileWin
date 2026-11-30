@@ -213,6 +213,7 @@ subdir('claude')
 subdir('network')
 subdir('ports')
 subdir('updates')
+subdir('sleep')
 
 gtk4 = dependency('gtk4', version: '>=4.12', required: get_option('settings'))
 if gtk4.found()

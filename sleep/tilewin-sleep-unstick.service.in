@@ -1,0 +1,15 @@
+[Unit]
+Description=tileWin: file systems in user space that stopped answering are cut off before sleeping
+Documentation=file:///usr/share/doc/tileWin/usage.md
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@libexecdir@/tilewin-sleep-unstick pre
+ExecStop=@libexecdir@/tilewin-sleep-unstick post
+TimeoutStartSec=40
+
+[Install]
+WantedBy=sleep.target

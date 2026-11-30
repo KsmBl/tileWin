@@ -70,6 +70,8 @@ On battery at 10% a notification says the battery is low, and at 5% an urgent on
 
 The battery flyout (`panel power`, the battery icon of the taskbar) shows a chart of the charge over the last 24 hours, with the time it charged in green. The taskbar takes the charge down every five minutes and whenever it changes, in `~/.local/state/tileWin/battery-history`, which keeps the last two days, so the chart goes on after a restart. Nothing is taken down while the computer is off, asleep or hibernating: such a time is a straight line from the last reading before it to the first after it. Without a battery there is no chart.
 
+Before the computer sleeps or hibernates, a file system in user space (gvfs, the portal's documents, sshfs, ...) that has requests waiting and answers none of them for 10 seconds is cut off (`tilewin-sleep-unstick.service`): a program waiting for it cannot be stopped, and the kernel would give up sleeping ("Freezing user space processes failed"), so a laptop on an empty battery would run out instead of hibernating. Its mount is taken away, a gvfs is started again once the computer is back, and the journal says which one it was. File systems that answer are not touched.
+
 ## Screens at 125% or 150%
 
 The taskbar, its menus and flyouts, the desktop icons and the notifications ask the compositor for the real scale of the screen (`fractional-scale-v1`) and draw for exactly the pixels they cover, so text and lines stay sharp on a screen with `scale 1.5`. Where the protocol is missing they draw at the next whole scale, which is shrunk to fit.
