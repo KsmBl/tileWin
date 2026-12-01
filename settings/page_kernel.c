@@ -83,6 +83,7 @@ struct kernel_page {
 	char *list;          // what tilewin-kernel list said last
 	char *pending, *pending_action; // the kernel a confirmation waits for
 	guint timer;
+	bool gone; // the window is closed: answers that come in show nowhere
 	bool busy; // a root helper is running
 	// the automatic updates: the card at the top, the options, the facts
 	GtkWidget *hero_shield, *hero_title, *hero_detail, *hero_progress, *hero_when;
@@ -141,7 +142,7 @@ static void call_finished(GObject *source, GAsyncResult *result, gpointer data) 
 		g_free(err);
 		err = g_strdup("not authorized");
 	}
-	if (c->done) {
+	if (c->done && !c->p->gone) {
 		c->done(c->p, ok, out ? out : "", err ? g_strstrip(err) : "");
 	}
 	g_clear_error(&error);
@@ -1501,7 +1502,7 @@ static void on_scx_all(GObject *source, GAsyncResult *result, gpointer data) {
 	struct scx_get *g = data;
 	GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, NULL);
 	struct kernel_page *p = g->p;
-	if (v && p->scx) {
+	if (v && p->scx && !p->gone) {
 		GVariant *all = g_variant_get_child_value(v, 0);
 		GVariantIter iter;
 		const char *key;
@@ -2015,10 +2016,11 @@ static void on_page_unmap(GtkWidget *widget, gpointer data) {
 	}
 }
 
-/* The window is closed: the timer of every second would read widgets that are
- * gone. */
+/* The window is closed: the timer of every second and the answers of the
+ * helpers would read widgets that are gone. */
 static void on_page_destroy(GtkWidget *widget, gpointer data) {
 	struct kernel_page *p = data;
+	p->gone = true;
 	if (p->timer) {
 		g_source_remove(p->timer);
 		p->timer = 0;

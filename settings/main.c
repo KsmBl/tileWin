@@ -698,7 +698,14 @@ static gboolean on_find_shortcut(GtkWidget *widget, GVariant *args, gpointer dat
 }
 
 static gboolean on_close_request(GtkWindow *window, gpointer data) {
-	flush_saves(data);
+	struct settings *s = data;
+	flush_saves(s);
+	// the last window: the app ends with it, before the answers, timers and
+	// watches of its pages come in for widgets that are being taken down
+	GList *windows = gtk_application_get_windows(s->app);
+	if (windows && !windows->next) {
+		g_application_quit(G_APPLICATION(s->app));
+	}
 	return FALSE;
 }
 
