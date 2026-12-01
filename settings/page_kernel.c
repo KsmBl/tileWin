@@ -2015,6 +2015,16 @@ static void on_page_unmap(GtkWidget *widget, gpointer data) {
 	}
 }
 
+/* The window is closed: the timer of every second would read widgets that are
+ * gone. */
+static void on_page_destroy(GtkWidget *widget, gpointer data) {
+	struct kernel_page *p = data;
+	if (p->timer) {
+		g_source_remove(p->timer);
+		p->timer = 0;
+	}
+}
+
 static void on_auto_option(GObject *object, GParamSpec *pspec, gpointer data) {
 	struct kernel_page *p = data;
 	if (p->auto_updating) {
@@ -2390,5 +2400,6 @@ GtkWidget *kernel_page_new(struct settings *s) {
 	scx_connect(p);
 	refresh_list(p);
 	p->timer = g_timeout_add_seconds(1, on_tick, p);
+	g_signal_connect(page, "destroy", G_CALLBACK(on_page_destroy), p);
 	return page;
 }

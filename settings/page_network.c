@@ -37,6 +37,7 @@ struct net_conn {
 struct network_page {
 	struct settings *s;
 	bool updating, loading;
+	bool gone; // the window is closed: what nmcli says comes to no page
 	GPtrArray *conns; // struct net_conn *
 	char *uuid;       // the network shown
 	char *device;     // its device while connected
@@ -82,12 +83,19 @@ struct run {
 	gpointer data;
 };
 
+static void on_page_destroy(GtkWidget *widget, gpointer data) {
+	struct network_page *p = data;
+	p->gone = true;
+}
+
 static void run_finished(GObject *source, GAsyncResult *result, gpointer data) {
 	struct run *r = data;
 	char *out = NULL, *err = NULL;
 	bool ok = g_subprocess_communicate_utf8_finish(G_SUBPROCESS(source), result, &out, &err,
 		NULL) && g_subprocess_get_successful(G_SUBPROCESS(source));
-	r->done(r->p, ok, out, err, r->data);
+	if (!r->p->gone) {
+		r->done(r->p, ok, out, err, r->data);
+	}
 	if (out) {
 		memset(out, 0, strlen(out)); // it may have held a password
 	}
@@ -1599,5 +1607,6 @@ GtkWidget *network_page_new(struct settings *s) {
 	sync_rows(p);
 	s->network_page = p;
 	load_conns(p);
+	g_signal_connect(page, "destroy", G_CALLBACK(on_page_destroy), p);
 	return page;
 }

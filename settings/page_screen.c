@@ -307,6 +307,22 @@ static void save_displays(struct screen_page *p) {
 
 static void rebuild_display_rows(struct screen_page *p);
 
+/* The window is closed: screens plugged in or out afterwards would rebuild rows
+ * that are gone. The watch has ended by itself if tileWin did. */
+static void on_page_destroy(GtkWidget *widget, gpointer data) {
+	struct screen_page *p = data;
+	GSource *watch = p->outputs_watch ?
+		g_main_context_find_source_by_id(NULL, p->outputs_watch) : NULL;
+	if (watch) {
+		g_source_destroy(watch);
+	}
+	p->outputs_watch = 0;
+	if (p->outputs_timer) {
+		g_source_remove(p->outputs_timer);
+		p->outputs_timer = 0;
+	}
+}
+
 static void keep_close(struct screen_page *p) {
 	if (p->keep_timer) {
 		g_source_remove(p->keep_timer);
@@ -2294,5 +2310,6 @@ GtkWidget *screen_page_new(struct settings *s) {
 
 	screen_page_refresh(s);
 	p->outputs_watch = tw_ipc_watch("[\"output\"]", on_outputs_changed, p);
+	g_signal_connect(page, "destroy", G_CALLBACK(on_page_destroy), p);
 	return page;
 }

@@ -49,6 +49,7 @@ struct login_page {
 	cairo_surface_t *shot;
 	guint render_timer;
 	bool rendering, render_again;
+	bool gone; // the window is closed: a drawing that comes in shows nowhere
 };
 
 static const char *conf_path(void) {
@@ -284,6 +285,9 @@ static void render_done(GObject *source, GAsyncResult *result, gpointer data) {
 	g_subprocess_wait_check_finish(G_SUBPROCESS(source), result, NULL);
 	g_object_unref(source);
 	p->rendering = false;
+	if (p->gone) {
+		return;
+	}
 	cairo_surface_t *shot = cairo_image_surface_create_from_png(p->render_file);
 	if (cairo_surface_status(shot) == CAIRO_STATUS_SUCCESS) {
 		if (p->shot) {
@@ -348,6 +352,16 @@ static gboolean render_later(gpointer data) {
 	p->render_timer = 0;
 	render_start(p);
 	return G_SOURCE_REMOVE;
+}
+
+/* The window is closed: the picture asked for reads fields that are gone. */
+static void on_page_destroy(GtkWidget *widget, gpointer data) {
+	struct login_page *p = data;
+	p->gone = true;
+	if (p->render_timer) {
+		g_source_remove(p->render_timer);
+		p->render_timer = 0;
+	}
 }
 
 /* ---------- saving ---------- */
@@ -1408,5 +1422,6 @@ GtkWidget *login_page_new(struct settings *s) {
 
 	load_values(p);
 	run_helper(p, "status", NULL, NULL, service_read, false);
+	g_signal_connect(page, "destroy", G_CALLBACK(on_page_destroy), p);
 	return page;
 }

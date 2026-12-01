@@ -145,6 +145,10 @@ void psurface_destroy(struct psurface *s) {
 	if (s->layer_surface) {
 		zwlr_layer_surface_v1_destroy(s->layer_surface);
 	}
+	if (s->frame) {
+		// its done can still be on the way, for a surface that is no more
+		wl_callback_destroy(s->frame);
+	}
 	wl_surface_destroy(s->surface);
 	destroy_buffer(&s->buffers[0]);
 	destroy_buffer(&s->buffers[1]);
@@ -161,6 +165,7 @@ void psurface_set_size(struct psurface *s, int width, int height) {
 static void frame_done(void *data, struct wl_callback *callback, uint32_t time) {
 	wl_callback_destroy(callback);
 	struct psurface *s = data;
+	s->frame = NULL;
 	s->frame_pending = false;
 	if (s->dirty) {
 		psurface_render(s);
@@ -320,8 +325,8 @@ void psurface_render(struct psurface *s) {
 	wl_surface_attach(s->surface, buffer->buffer, 0, 0);
 	wl_surface_damage_buffer(s->surface, damage.x, damage.y, damage.width, damage.height);
 	s->shown = buffer;
-	struct wl_callback *cb = wl_surface_frame(s->surface);
-	wl_callback_add_listener(cb, &frame_listener, s);
+	s->frame = wl_surface_frame(s->surface);
+	wl_callback_add_listener(s->frame, &frame_listener, s);
 	s->frame_pending = true;
 	s->dirty = false;
 	wl_surface_commit(s->surface);

@@ -1178,12 +1178,15 @@ GtkWidget *startmenu_page_new(struct settings *s) {
 	g_signal_connect(p->layout_dd, "notify::selected", G_CALLBACK(on_layout_selected), p);
 
 	p->pinned = ui_app_list_new(content, "Pinned apps", NULL, on_pinned_changed, p);
+	// kept by the lists for as long as the page is there: not on the stack
+	static const char *const place_fields[] = { "Label", "Icon", "Command" };
+	static const char *const power_fields[] = { "Label", "Command" };
 	records_init(&p->places, p, content, "Places",
 		"Links shown next to the app list. Click the icon to change it, or pick a whole "
 		"entry with Choose.", "place", 3,
-		(const char *const[]){ "Label", "Icon", "Command" }, 1, true);
+		place_fields, 1, true);
 	records_init(&p->power, p, content, "Power menu", NULL, "power", 2,
-		(const char *const[]){ "Label", "Command" }, -1, true);
+		power_fields, -1, true);
 
 	menus_page_refresh(s);
 	return page;

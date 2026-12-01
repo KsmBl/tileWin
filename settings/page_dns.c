@@ -1463,6 +1463,16 @@ static gboolean status_tick(gpointer data) {
 	return G_SOURCE_CONTINUE;
 }
 
+/* The window is closed: the status of every few seconds would read widgets that
+ * are gone. */
+static void on_page_destroy(GtkWidget *widget, gpointer data) {
+	struct dns_page *p = data;
+	if (p->status_timer) {
+		g_source_remove(p->status_timer);
+		p->status_timer = 0;
+	}
+}
+
 void dns_page_refresh(struct settings *s) {
 	struct dns_page *p = s->dns_page;
 	if (!p || p->save_timer) {
@@ -1651,5 +1661,6 @@ GtkWidget *dns_page_new(struct settings *s) {
 	s->dns_page = p;
 	dns_page_refresh(s);
 	p->status_timer = g_timeout_add_seconds(3, status_tick, p);
+	g_signal_connect(page, "destroy", G_CALLBACK(on_page_destroy), p);
 	return page;
 }

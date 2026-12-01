@@ -498,13 +498,19 @@ static void reload_source(struct agents_state *st, struct source *s) {
 	from_collected(st, s);
 }
 
+/* What the thread is given; its queue carries back only what it found. */
+struct collect_job {
+	GAsyncQueue *queue;
+	bool checks;
+	char *codex;
+};
+
 static gpointer collect_thread(gpointer data) {
-	GAsyncQueue *queue = data;
-	bool checks = GPOINTER_TO_INT(g_async_queue_pop(queue)) == 2;
-	char *codex = g_async_queue_pop(queue);
-	g_async_queue_push(queue, agent_usage_collect(checks, *codex ? codex : NULL));
-	g_free(codex);
-	g_async_queue_unref(queue);
+	struct collect_job *job = data;
+	g_async_queue_push(job->queue, agent_usage_collect(job->checks, *job->codex ? job->codex : NULL));
+	g_async_queue_unref(job->queue);
+	g_free(job->codex);
+	g_free(job);
 	return NULL;
 }
 
@@ -552,17 +558,20 @@ static void collect(struct widget *w, int every) {
 		return;
 	}
 	st->collected_at = now;
+	// (the inputs not through the queue: the next look could take them for the
+	// result while the thread has not started yet)
 	GAsyncQueue *queue = g_async_queue_new();
-	g_async_queue_push(queue, GINT_TO_POINTER(widget_conf_bool(w, "account_checks", false) ? 2 : 1));
-	g_async_queue_push(queue, codex_folder(st));
-	GThread *thread = g_thread_try_new("agent-usage", collect_thread, g_async_queue_ref(queue),
-		NULL);
+	struct collect_job *job = g_new0(struct collect_job, 1);
+	job->queue = g_async_queue_ref(queue);
+	job->checks = widget_conf_bool(w, "account_checks", false);
+	job->codex = codex_folder(st);
+	GThread *thread = g_thread_try_new("agent-usage", collect_thread, job, NULL);
 	if (thread) {
 		g_thread_unref(thread);
 		st->pending = queue;
 	} else {
-		g_async_queue_pop(queue);
-		g_free(g_async_queue_pop(queue));
+		g_free(job->codex);
+		g_free(job);
 		g_async_queue_unref(queue);
 		g_async_queue_unref(queue);
 	}
