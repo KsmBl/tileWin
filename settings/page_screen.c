@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "displays_conf.h"
 #include "ipc.h"
 #include "settings.h"
 #include "tw_brightness.h"
@@ -15,7 +16,10 @@
  *    arrangement of several screens and which of them is the main display
  *    (main_output in common.conf: the desktop icons, the main taskbar). Changes apply right away and ask to be
  *    kept (they revert after 15 seconds otherwise); kept settings are written
- *    to displays.conf, which common.conf includes.
+ *    to displays.conf, which common.conf includes. Every attached screen is
+ *    listed, also one that is off; displays.conf keeps the lines of screens
+ *    not attached, so one turned off stays off when it is plugged in again.
+ *    The list follows screens plugged in and out (output events).
  *  - brightness of a laptop screen (brightnessctl), on to 130 % while the
  *    night light runs: over 100 % its gamma curve lifts the darker tones
  *  - night light: nightlight.conf and the on/off state, which
@@ -35,6 +39,8 @@ struct mode {
 struct display {
 	char *name, *make, *model, *serial;
 	bool active;
+	bool power;   // lit; an active screen can be off by "output … power off"
+	bool blanked; // dark only while the screens are off for the idle time, lid or power key
 	int x, y, width, height; // logical layout rectangle
 	double scale;
 	char *transform;
@@ -89,6 +95,9 @@ struct screen_page {
 	GtkWidget *keep_window, *keep_label;
 	guint keep_timer;
 	int keep_left;
+
+	guint outputs_watch, outputs_timer; // screens plugged in and out
+	int outputs_retries; // asked again after an empty answer
 };
 
 static void display_free(gpointer data) {
@@ -149,12 +158,17 @@ static char *display_id(const struct display *d) {
 	return hardware_id(d);
 }
 
+/* On as the user sees it: in the layout and lit, or dark only for the idle time. */
+static bool display_on(const struct display *d) {
+	return d->active && (d->power || d->blanked);
+}
+
 static char *display_title(const struct display *d, int number) {
 	bool internal = d->name && (g_str_has_prefix(d->name, "eDP") ||
 		g_str_has_prefix(d->name, "LVDS") || g_str_has_prefix(d->name, "DSI"));
 	const char *what = internal ? "Built-in screen" : d->model && *d->model &&
 		strcmp(d->model, "Unknown") != 0 ? d->model : d->name;
-	return g_strdup_printf("%d: %s (%s)", number, what, d->name);
+	return g_strdup_printf("%d: %s (%s)%s", number, what, d->name, display_on(d) ? "" : " (off)");
 }
 
 static GPtrArray *load_displays(void) {
@@ -173,6 +187,9 @@ static GPtrArray *load_displays(void) {
 		d->model = g_strdup(json_str(o, "model"));
 		d->serial = g_strdup(json_str(o, "serial"));
 		d->active = json_object_object_get_ex(o, "active", &field) && json_object_get_boolean(field);
+		d->power = json_object_object_get_ex(o, "power", &field) && json_object_get_boolean(field);
+		d->blanked = json_object_object_get_ex(o, "tw_blanked", &field) &&
+			json_object_get_boolean(field);
 		d->transform = g_strdup(json_str(o, "transform") ? json_str(o, "transform") : "normal");
 		d->scale = json_object_object_get_ex(o, "scale", &field) ? json_object_get_double(field) : 1;
 		if (d->scale <= 0) {
@@ -229,10 +246,14 @@ static char *display_command(const struct display *d) {
 	} else {
 		char scale[32];
 		g_ascii_formatd(scale, sizeof(scale), "%.4g", d->scale);
-		cmd = g_strdup_printf("output \"%s\" enable mode %dx%d@%d.%03dHz position %d %d "
-			"scale %s transform %s", id, d->current.width, d->current.height,
-			d->current.refresh / 1000, d->current.refresh % 1000, d->x, d->y, scale,
+		// a screen dark by "output … power off" may tell no mode; power keeps it so
+		char *mode = d->current.width > 0 ? g_strdup_printf(" mode %dx%d@%d.%03dHz",
+			d->current.width, d->current.height, d->current.refresh / 1000,
+			d->current.refresh % 1000) : g_strdup("");
+		cmd = g_strdup_printf("output \"%s\" enable power %s%s position %d %d scale %s "
+			"transform %s", id, display_on(d) ? "on" : "off", mode, d->x, d->y, scale,
 			d->transform);
+		g_free(mode);
 	}
 	g_free(id);
 	return cmd;
@@ -246,18 +267,29 @@ static void apply_display(struct screen_page *p, const struct display *d) {
 
 /* Writes displays.conf and makes sure common.conf includes it. */
 static void save_displays(struct screen_page *p) {
-	GString *text = g_string_new("# Written by tileWin Settings (Screen). Changes made here are "
-		"replaced\n# when the display settings are changed there.\n");
+	GPtrArray *lines = g_ptr_array_new_with_free_func(g_free);
+	GPtrArray *present = g_ptr_array_new_with_free_func(g_free);
 	for (guint i = 0; i < p->displays->len; i++) {
-		char *cmd = display_command(p->displays->pdata[i]);
-		g_string_append_printf(text, "%s\n", cmd);
-		g_free(cmd);
+		struct display *d = p->displays->pdata[i];
+		g_ptr_array_add(lines, display_command(d));
+		g_ptr_array_add(present, hardware_id(d));
+		if (d->name) {
+			g_ptr_array_add(present, g_strdup(d->name));
+		}
 	}
 	char *dir = tw_config_dir();
 	char *path = dir ? g_build_filename(dir, "displays.conf", NULL) : NULL;
 	free(dir);
+	char *old = NULL;
+	if (path) {
+		g_file_get_contents(path, &old, NULL, NULL);
+	}
+	char *text = displays_conf_text(old, lines, present);
+	g_free(old);
+	g_ptr_array_unref(lines);
+	g_ptr_array_unref(present);
 	GError *error = NULL;
-	if (!path || !g_file_set_contents(path, text->str, -1, &error)) {
+	if (!path || !g_file_set_contents(path, text, -1, &error)) {
 		problem_text(p->s, "Could not save the display settings: %s", error ? error->message : "no config directory");
 		g_clear_error(&error);
 	} else {
@@ -270,7 +302,7 @@ static void save_displays(struct screen_page *p) {
 		settings_status(p->s, "Saved the display settings");
 	}
 	g_free(path);
-	g_string_free(text, TRUE);
+	g_free(text);
 }
 
 static void rebuild_display_rows(struct screen_page *p);
@@ -537,7 +569,7 @@ static void rebuild_display_rows(struct screen_page *p) {
 	gtk_switch_set_active(GTK_SWITCH(p->main_switch), is_main);
 	// another screen is made the main display instead of turning this one off
 	gtk_widget_set_sensitive(p->main_switch, !is_main);
-	gtk_switch_set_active(GTK_SWITCH(p->enable_switch), d->active);
+	gtk_switch_set_active(GTK_SWITCH(p->enable_switch), display_on(d));
 	// the last screen that is on cannot be turned off
 	gtk_widget_set_sensitive(p->enable_switch, !(d->active && active <= 1));
 
@@ -631,13 +663,29 @@ static gboolean on_main(GtkSwitch *widget, gboolean state, gpointer data) {
 static gboolean on_enable(GtkSwitch *widget, gboolean state, gpointer data) {
 	struct screen_page *p = data;
 	struct display *d = selected_display(p);
-	if (p->updating || !d || d->active == (bool)state) {
+	if (p->updating || !d || display_on(d) == (bool)state) {
 		return FALSE;
 	}
 	GPtrArray *before = snapshot(p);
+	bool was_active = d->active;
 	d->active = state;
+	d->power = state;
 	if (state && d->current.width == 0 && d->modes->len > 0) {
 		d->current = g_array_index(d->modes, struct mode, 0);
+	}
+	if (state && !was_active) {
+		// right of the screens that are on, not over the first of them
+		update_logical_size(d);
+		GArray *others = g_array_new(FALSE, FALSE, sizeof(struct displays_rect));
+		for (guint i = 0; i < p->displays->len; i++) {
+			struct display *o = p->displays->pdata[i];
+			if (o != d && o->active) {
+				struct displays_rect r = { o->x, o->y, o->width, o->height };
+				g_array_append_val(others, r);
+			}
+		}
+		displays_place_beside((struct displays_rect *)others->data, others->len, &d->x, &d->y);
+		g_array_unref(others);
 	}
 	change_display(p, d, before, true);
 	rebuild_display_rows(p);
@@ -1941,6 +1989,50 @@ static bool has_lid(void) {
 
 /* ---------- page ---------- */
 
+/* The screens again, keeping the one chosen; not while a change waits to be
+ * kept, a screen is dragged or the grid is out. */
+static gboolean outputs_settled(gpointer data) {
+	struct screen_page *p = data;
+	p->outputs_timer = 0;
+	if (p->keep_window || p->dragging || p->grid) {
+		return G_SOURCE_REMOVE; // the next event, or the next refresh, brings them
+	}
+	GPtrArray *displays = load_displays();
+	if (displays->len == 0 && p->displays->len > 0 && p->outputs_retries++ < 3) {
+		// no answer in the middle of a change: ask again in a moment
+		g_ptr_array_unref(displays);
+		p->outputs_timer = g_timeout_add(1000, outputs_settled, p);
+		return G_SOURCE_REMOVE;
+	}
+	p->outputs_retries = 0;
+	struct display *chosen = selected_display(p);
+	char *name = chosen && chosen->name ? g_strdup(chosen->name) : NULL;
+	g_ptr_array_unref(p->displays);
+	p->displays = displays;
+	for (guint i = 0; name && i < p->displays->len; i++) {
+		struct display *d = p->displays->pdata[i];
+		if (d->name && strcmp(d->name, name) == 0) {
+			p->selected = i;
+		}
+	}
+	g_free(name);
+	load_main_display(p);
+	rebuild_display_rows(p);
+	if (p->arrangement) {
+		gtk_widget_queue_draw(p->arrangement);
+	}
+	return G_SOURCE_REMOVE;
+}
+
+/* A screen was plugged in or out, turned on or off: a few of these come at once. */
+static void on_outputs_changed(gpointer data) {
+	struct screen_page *p = data;
+	if (p->outputs_timer) {
+		g_source_remove(p->outputs_timer);
+	}
+	p->outputs_timer = g_timeout_add(400, outputs_settled, p);
+}
+
 void screen_page_refresh(struct settings *s) {
 	struct screen_page *p = s->screen_page;
 	if (!p || p->keep_window) {
@@ -2201,5 +2293,6 @@ GtkWidget *screen_page_new(struct settings *s) {
 		"hibernates, so it wakes up locked", p->lock_on_sleep_switch);
 
 	screen_page_refresh(s);
+	p->outputs_watch = tw_ipc_watch("[\"output\"]", on_outputs_changed, p);
 	return page;
 }

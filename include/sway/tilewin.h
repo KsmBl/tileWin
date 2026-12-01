@@ -582,6 +582,11 @@ void tw_power_set_inhibited(bool inhibited);
 bool tw_keep_awake(void);
 void tw_keep_awake_set(bool on);
 void tw_power_lid(bool closed);
+/* A screen was plugged in: it comes on, also while the others are off, and is
+ * tried again when it does not light. And one went away. */
+struct sway_output;
+void tw_power_output_added(struct sway_output *output);
+void tw_power_output_removed(struct sway_output *output);
 /* The power key went down or up; true when tileWin handles it and the key goes no further. */
 bool tw_power_key(bool pressed);
 /* The config was loaded or an idle_timeout, lid_action, power_key_action or

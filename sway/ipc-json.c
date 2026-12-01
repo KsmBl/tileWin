@@ -351,6 +351,8 @@ static void ipc_json_describe_enabled_output(struct sway_output *output,
 			json_object_new_boolean(wlr_output->enabled));
 	json_object_object_add(object, "power",
 			json_object_new_boolean(wlr_output->enabled));
+	// off only while the screens are off for the idle time, the lid or the power key
+	json_object_object_add(object, "tw_blanked", json_object_new_boolean(output->tw_blanked));
 	json_object_object_add(object, "layout", json_object_new_string("output"));
 	json_object_object_add(object, "orientation",
 			json_object_new_string(

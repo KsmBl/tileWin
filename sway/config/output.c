@@ -728,6 +728,9 @@ static struct output_config *find_output_config_from_list(
 			}
 		}
 	}
+	if (sway_output->tw_blanked) {
+		result->power = 0; // off for the idle time, the lid or the power key
+	}
 
 	return result;
 }

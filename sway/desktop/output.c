@@ -445,6 +445,7 @@ void force_modeset(void) {
 
 static void begin_destroy(struct sway_output *output) {
 	tw_magnify_output_destroyed(output);
+	tw_power_output_removed(output);
 
 	wl_list_remove(&output->layout_destroy.link);
 	wl_list_remove(&output->destroy.link);
@@ -614,6 +615,7 @@ void handle_new_output(struct wl_listener *listener, void *data) {
 	}
 
 	request_modeset();
+	tw_power_output_added(output);
 }
 
 static struct output_config *output_config_for_config_head(

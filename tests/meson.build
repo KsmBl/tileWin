@@ -439,6 +439,17 @@ test(
 	suite: 'unit',
 )
 
+test(
+	'displays-conf',
+	executable(
+		'test-displays-conf',
+		['test_displays_conf.c', '../settings/displays_conf.c'],
+		include_directories: include_directories('../settings'),
+		dependencies: [glib],
+	),
+	suite: 'unit',
+)
+
 virtual_keyboard_xml = '../protocols/virtual-keyboard-unstable-v1.xml'
 keyboard_tool = executable(
 	'keyboard-tool',
@@ -740,6 +751,15 @@ if gdk_pixbuf.found()
 		suite: 'gui',
 		priority: 10, # one of the longest: started first, not left for the end
 			timeout: 120,
+	)
+
+	test(
+		'display-power',
+		find_program('display_power.sh'),
+		args: [meson.project_build_root(), meson.project_source_root()],
+		depends: [keyboard_tool],
+		suite: 'gui',
+		timeout: 120,
 	)
 
 	test(
