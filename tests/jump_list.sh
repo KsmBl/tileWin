@@ -135,22 +135,23 @@ def walk(n):
 walk(json.load(sys.stdin))' | head -n 1)
 [ -n "$id" ] || { echo "the terminal did not open"; exit 1; }
 
-# the menu at 600,400: Recent, plan.md, notes.txt, a line, Tasks, Preferences,
-# New Tab, ... (rows of 32 pixels from y 111)
+# the menu at 600,400 is too tall to open downwards and ends at the bottom of
+# the screen: Recent, plan.md, notes.txt, a line, Tasks, Preferences, New Tab,
+# ... (rows of 32 pixels from y 79; an item more below moves them all up)
 pick() {
 	ipc panel window_menu "$id" 600 400 >/dev/null
 	sleep 1
 	"$pointer" 1280 720 move 650 "$1" wait 300 click 650 "$1" >/dev/null 2>&1
 	sleep 1
 }
-pick 159
+pick 127
 grep -q "docs/plan.md" "$work/opened.log" 2>/dev/null ||
 	fail "the first recent file is not the newest one, opened with the app"
-pick 191
+pick 159
 grep -q "docs/notes.txt" "$work/opened.log" 2>/dev/null ||
 	fail "the second recent file does not open"
 grep -q "gone.txt" "$work/opened.log" 2>/dev/null && fail "a file that is gone is listed"
-pick 266
+pick 234
 grep -q -- "--prefs" "$work/opened.log" 2>/dev/null || fail "the first task does not run"
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
