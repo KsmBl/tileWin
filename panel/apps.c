@@ -164,62 +164,121 @@ void apps_launch(struct panel *panel, const struct tw_desktop_entry *entry) {
 
 /* ---------- icon cache ---------- */
 
+/*
+ * Icons by name (or app) and size, found by a hash and dropped the least
+ * recently used first. It holds what a start menu of hundreds of apps shows at
+ * several sizes: one of 300 that dropped the oldest half when full had the
+ * icons of a long app list (loaded, many of them from SVG) dropped and loaded
+ * again while they were on the screen. Surfaces are used during a frame only,
+ * never kept elsewhere, and a frame uses far fewer than the cache holds.
+ */
+#define ICON_BUCKETS 1024
+#define ICON_MAX 2048
+
 struct icon_entry {
-	char *key;
+	struct icon_entry *next;              // in its bucket
+	struct icon_entry *newer, *older;     // by last use
+	uint32_t hash;
 	int size;
 	cairo_surface_t *surface;
+	char key[];
 };
 
-static list_t *icons = NULL;
+static struct {
+	struct icon_entry *buckets[ICON_BUCKETS];
+	struct icon_entry *newest, *oldest;
+	int count;
+} icons;
+
+static uint32_t icon_hash(const char *key, int size) {
+	uint32_t h = 2166136261u ^ (uint32_t)size;
+	for (; *key; key++) {
+		h = (h ^ (uint8_t)*key) * 16777619u;
+	}
+	return h;
+}
+
+static void icon_unlink_use(struct icon_entry *e) {
+	if (e->newer) {
+		e->newer->older = e->older;
+	} else {
+		icons.newest = e->older;
+	}
+	if (e->older) {
+		e->older->newer = e->newer;
+	} else {
+		icons.oldest = e->newer;
+	}
+	e->newer = e->older = NULL;
+}
+
+static void icon_mark_used(struct icon_entry *e) {
+	e->older = icons.newest;
+	e->newer = NULL;
+	if (icons.newest) {
+		icons.newest->newer = e;
+	}
+	icons.newest = e;
+	if (!icons.oldest) {
+		icons.oldest = e;
+	}
+}
+
+static void icon_drop(struct icon_entry *e) {
+	struct icon_entry **at = &icons.buckets[e->hash % ICON_BUCKETS];
+	while (*at && *at != e) {
+		at = &(*at)->next;
+	}
+	if (*at) {
+		*at = e->next;
+	}
+	icon_unlink_use(e);
+	if (e->surface) {
+		cairo_surface_destroy(e->surface);
+	}
+	free(e);
+	icons.count--;
+}
 
 void apps_icon_cache_clear(void) {
-	for (int i = 0; icons && i < icons->length; i++) {
-		struct icon_entry *e = icons->items[i];
-		if (e->surface) {
-			cairo_surface_destroy(e->surface);
-		}
-		free(e->key);
-		free(e);
+	while (icons.oldest) {
+		icon_drop(icons.oldest);
 	}
-	list_free(icons);
-	icons = NULL;
 }
 
 static cairo_surface_t *cache_lookup(const char *key, int size, bool *found) {
-	*found = false;
-	for (int i = 0; icons && i < icons->length; i++) {
-		struct icon_entry *e = icons->items[i];
-		if (e->size == size && strcmp(e->key, key) == 0) {
+	uint32_t hash = icon_hash(key, size);
+	for (struct icon_entry *e = icons.buckets[hash % ICON_BUCKETS]; e; e = e->next) {
+		if (e->hash == hash && e->size == size && strcmp(e->key, key) == 0) {
+			if (e != icons.newest) {
+				icon_unlink_use(e);
+				icon_mark_used(e);
+			}
 			*found = true;
 			return e->surface;
 		}
 	}
+	*found = false;
 	return NULL;
 }
 
 static void cache_store(const char *key, int size, cairo_surface_t *surface) {
-	if (!icons) {
-		icons = create_list();
+	while (icons.count >= ICON_MAX && icons.oldest) {
+		icon_drop(icons.oldest);
 	}
-	if (icons->length > 300) {
-		// drop the oldest half; surfaces may still be referenced during this
-		// frame only, never stored elsewhere
-		for (int i = 0; i < 150; i++) {
-			struct icon_entry *e = icons->items[i];
-			if (e->surface) {
-				cairo_surface_destroy(e->surface);
-			}
-			free(e->key);
-			free(e);
-		}
-		memmove(icons->items, icons->items + 150, (icons->length - 150) * sizeof(void *));
-		icons->length -= 150;
+	size_t len = strlen(key) + 1;
+	struct icon_entry *e = calloc(1, sizeof(*e) + len);
+	if (!e) {
+		return; // the caller still draws it: not cached, then
 	}
-	struct icon_entry *e = calloc(1, sizeof(*e));
-	e->key = strdup(key);
+	memcpy(e->key, key, len);
 	e->size = size;
 	e->surface = surface;
-	list_add(icons, e);
+	e->hash = icon_hash(key, size);
+	e->next = icons.buckets[e->hash % ICON_BUCKETS];
+	icons.buckets[e->hash % ICON_BUCKETS] = e;
+	icon_mark_used(e);
+	icons.count++;
 }
 
 static const char *icon_theme(struct panel *panel) {

@@ -290,6 +290,19 @@ test(
 )
 
 test(
+	'icon-cache',
+	executable(
+		'test-icon-cache',
+		['test_icon_cache.c', '../panel/apps.c', wl_protos_src],
+		include_directories: [sway_inc, include_directories('../panel')],
+		link_with: lib_sway_common,
+		link_args: ['-Wl,--wrap=tw_icon_load', '-Wl,--wrap=tw_icon_load_for_app'],
+		dependencies: [cairo, gdk_pixbuf, jsonc, math, glib, pango, pangocairo, rsvg, wayland_client, xkbcommon],
+	),
+	suite: 'unit',
+)
+
+test(
 	'agent-resume',
 	executable(
 		'test-agent-resume',
