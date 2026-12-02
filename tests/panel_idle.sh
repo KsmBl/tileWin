@@ -6,7 +6,10 @@
 #  - after "restart panel" no helper of the old taskbar is left running;
 #  - the idle taskbar wakes up only a few times a second (it used to read the
 #    window tree every second for a widget of the other mode's taskbar, and
-#    every background reader woke it on its own).
+#    every background reader woke it on its own);
+#  - the streams of apps changing (a browser playing, pausing, seeking: many
+#    "sink-input" events a second) do not have the volume widget ask for the
+#    volume each time; a change of the output itself does.
 #
 # usage: panel_idle.sh <build dir> <source dir>
 set -u
@@ -38,10 +41,24 @@ mkdir -p "$XDG_CONFIG_HOME/tileWin" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DA
 # a sound server that is there and says nothing. It does not end by itself
 # when its taskbar does, so the restart below shows whether the taskbar ends
 # its helpers (the cleanup ends what is left)
+# Made noisy ($work/noisy), it tells of an app's stream changing 20 times a
+# second; $work/sinkchange has it tell once of the output changing
 cat > "$work/bin/pactl" <<EOP
 #!/bin/sh
 case "\$*" in
-subscribe) while :; do sleep 0.5; done ;;
+subscribe) while :; do
+	if [ -e $work/sinkchange ]; then
+		rm -f $work/sinkchange
+		echo "Event 'change' on sink #0"
+	elif [ -e $work/noisy ]; then
+		echo "Event 'change' on sink-input #5"
+		sleep 0.05
+	else
+		sleep 0.5
+	fi
+done ;;
+get-sink-volume*) echo x >> $work/volume-queries
+	echo "Volume: front-left: 32768 /  50% / -18.06 dB" ;;
 *) ;;
 esac
 EOP
@@ -115,6 +132,24 @@ if [ -n "$old" ] && kill -0 "$old" 2>/dev/null; then
 	fail "the pactl subscribe of the old taskbar still runs after the restart"
 fi
 [ "$(listening)" -eq 1 ] || fail "after the restart $(listening) pactl subscribe run, not one"
+
+queries() { [ -e "$work/volume-queries" ] && wc -l < "$work/volume-queries" || echo 0; }
+before=$(queries)
+touch "$work/noisy"
+sleep 4
+rm -f "$work/noisy"
+sleep 0.5
+asked=$(($(queries) - before))
+echo "the volume was asked $asked times in 4 s of streams changing"
+[ "$asked" -le 1 ] || fail "4 s of an app's stream changing had the volume asked $asked times"
+before=$(queries)
+touch "$work/sinkchange"
+attempt=0
+while [ "$(queries)" -le "$before" ] && [ $attempt -lt 20 ]; do
+	sleep 0.2
+	attempt=$((attempt + 1))
+done
+[ "$(queries)" -gt "$before" ] || fail "a change of the output did not have the volume asked again"
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
 if [ "$failures" -gt 0 ]; then

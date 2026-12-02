@@ -1986,6 +1986,7 @@ struct volume_data {
 	int volume;
 	bool active;
 	struct loop_timer *debounce;
+	bool output_changed; // since the last query: not only the streams of apps
 };
 
 static void volume_query_done(void *data, const char *output) {
@@ -2018,14 +2019,24 @@ static void volume_debounced(void *data) {
 	struct widget *w = data;
 	struct volume_data *d = w->data;
 	d->debounce = NULL;
-	volume_query(w);
-	flyout_volume_changed(w->panel);
+	if (d->output_changed) {
+		d->output_changed = false;
+		volume_query(w);
+	}
+	flyout_volume_changed(w->panel); // its sliders of apps follow their streams
 }
 
 static void volume_event_line(void *data, const char *line) {
 	struct widget *w = data;
 	struct volume_data *d = w->data;
-	if ((strstr(line, "sink") || strstr(line, "server")) && !d->debounce) {
+	// "on sink-input #": an app's stream, many times a second while one plays
+	// or pauses; the volume of the output has not changed for that
+	bool output = strstr(line, " on sink #") || strstr(line, " on server");
+	if (!output && !strstr(line, " on sink-input #")) {
+		return;
+	}
+	d->output_changed |= output;
+	if (!d->debounce) {
 		d->debounce = loop_add_timer(w->panel->loop, 50, volume_debounced, w);
 	}
 }
