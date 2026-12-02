@@ -892,30 +892,105 @@ static void cache_clear(void) {
 	}
 }
 
-/* Makes room: the gone first, then the ones asked for longest ago. */
+/* Takes an entry out of the chain it is at, without looking for it again. */
+static struct centry *cache_unlink(struct centry **at) {
+	struct centry *e = *at;
+	*at = e->next;
+	free(e->key);
+	free(e->msg);
+	free(e);
+	d.ncache--;
+	return *at;
+}
+
+static int64_t select_nth(int64_t *v, size_t n, size_t k) {
+	// the k-th smallest (from 0) in place, in linear time on average
+	size_t lo = 0, hi = n - 1;
+	while (lo < hi) {
+		int64_t pivot = v[lo + (hi - lo) / 2];
+		size_t i = lo, j = hi;
+		while (i <= j) {
+			while (v[i] < pivot) {
+				i++;
+			}
+			while (v[j] > pivot) {
+				j--;
+			}
+			if (i <= j) {
+				int64_t t = v[i];
+				v[i] = v[j];
+				v[j] = t;
+				i++;
+				if (j == 0) {
+					break;
+				}
+				j--;
+			}
+		}
+		if (k <= j) {
+			hi = j;
+		} else if (k >= i) {
+			lo = i;
+		} else {
+			break;
+		}
+	}
+	return v[k];
+}
+
+/*
+ * Makes room: the gone first, then the ones asked for longest ago. Two passes
+ * over the cache whatever is dropped (it looked for the oldest once for each
+ * entry it dropped, which for a cache of 10000 was some 50 million steps, and
+ * for one of a million long enough that no question was answered meanwhile).
+ */
 static void cache_make_room(int64_t now) {
 	for (int b = 0; b < BUCKETS; b++) {
-		for (struct centry *e = d.cache[b], *next; e; e = next) {
-			next = e->next;
-			if (e->expires <= now) {
-				cache_remove(e);
+		struct centry **at = &d.cache[b];
+		while (*at) {
+			if ((*at)->expires <= now) {
+				cache_unlink(at);
+			} else {
+				at = &(*at)->next;
 			}
 		}
 	}
 	int goal = d.conf.cache_size - d.conf.cache_size / 16;
-	while (d.ncache > goal) {
-		struct centry *oldest = NULL;
-		for (int b = 0; b < BUCKETS; b++) {
-			for (struct centry *e = d.cache[b]; e; e = e->next) {
-				if (!oldest || e->used < oldest->used) {
-					oldest = e;
+	if (d.ncache <= goal || d.ncache <= 0) {
+		return;
+	}
+	size_t n = 0, drop = (size_t)(d.ncache - goal);
+	int64_t *used = malloc((size_t)d.ncache * sizeof(*used));
+	if (!used) {
+		return;
+	}
+	for (int b = 0; b < BUCKETS; b++) {
+		for (struct centry *e = d.cache[b]; e; e = e->next) {
+			used[n++] = e->used;
+		}
+	}
+	// below the cutoff all go; of those at it, as many as are still to go
+	int64_t cutoff = select_nth(used, n, drop - 1);
+	size_t below = 0;
+	for (size_t i = 0; i < n; i++) {
+		below += used[i] < cutoff;
+	}
+	free(used);
+	size_t at_cutoff = drop - below;
+	for (int b = 0; b < BUCKETS && drop > 0; b++) {
+		struct centry **at = &d.cache[b];
+		while (*at && drop > 0) {
+			struct centry *e = *at;
+			if (e->used < cutoff || (e->used == cutoff && at_cutoff > 0)) {
+				if (e->used == cutoff) {
+					at_cutoff--;
 				}
+				cache_unlink(at);
+				drop--;
+			} else {
+				at = &e->next;
 			}
 		}
-		if (!oldest) {
-			break;
-		}
-		cache_remove(oldest);
 	}
 }
 

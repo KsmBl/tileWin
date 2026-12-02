@@ -396,6 +396,38 @@ def forwarding_and_cache():
         d.cleanup()
 
 
+def full_cache():
+    up = FakeServer(ttl=3600)
+    d = Daemon("servers %s\nfastest 0\ncache_size 100\nprefetch no\n" % up.text)
+    try:
+        d.ask("kept.test")
+        started = time.time()
+        for i in range(400):
+            r = d.ask("n%d.test" % i)
+            if r is None or r[0] != 0:
+                check(False, "name %d of a full cache is answered" % i)
+                break
+            if i % 20 == 0:
+                d.ask("kept.test")  # used again and again: never the oldest
+        check(time.time() - started < 20, "400 names through a cache of 100 take no long stops")
+        d.ask("kept.test")
+        check(up.count("kept.test") == 1, "a name asked for all along stays in the cache")
+        d.ask("n399.test")
+        check(up.count("n399.test") == 1, "and so does the newest")
+        d.ask("n0.test")
+        check(up.count("n0.test") == 2, "the one asked for longest ago went")
+        def size():
+            return [int(l.split()[1]) for l in d.status().splitlines() if l.startswith("cache ")]
+        wait_until(lambda: size() and size()[0] > 0, 12)
+        size = size()
+        check(size and 0 < size[0] <= 100, "the cache keeps to its size (%s)" % size)
+    finally:
+        d.stop()
+        if failures:
+            d.show_log()
+        d.cleanup()
+
+
 def cache_off_and_big_answers():
     up = FakeServer()
     up.big.add("big.test")
@@ -788,6 +820,7 @@ def dns_over_https():
 
 checks = [
     ("forwarding and cache", forwarding_and_cache),
+    ("full cache", full_cache),
     ("cache off, big answers", cache_off_and_big_answers),
     ("fastest servers", fastest_servers),
     ("failover", failover),
