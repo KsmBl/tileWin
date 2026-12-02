@@ -212,6 +212,7 @@ static void load_theme(struct panel *p) {
 	tw_icon_set_theme_dir(icons);
 	free(icons);
 	apps_icon_cache_clear();
+	pd_text_cache_clear();
 }
 
 static void watch_files(struct panel *p) {

@@ -192,6 +192,18 @@ test(
 )
 
 test(
+	'text-size',
+	executable(
+		'test-text-size',
+		['test_text_size.c', '../panel/draw.c'],
+		include_directories: [sway_inc, include_directories('../panel')],
+		link_with: lib_sway_common,
+		dependencies: [cairo, pango, pangocairo, math],
+	),
+	suite: 'unit',
+)
+
+test(
 	'cpu-topology',
 	executable(
 		'test-cpu-topology',

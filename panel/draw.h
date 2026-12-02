@@ -35,6 +35,8 @@ void pd_set_bevel_colors(uint32_t hi, uint32_t light, uint32_t shadow, uint32_t 
 void pd_border_sunken_thin(cairo_t *cr, double x, double y, double w, double h);
 
 void pd_text_size(cairo_t *cr, const char *font, const char *text, int *w, int *h);
+// forgets the fonts and the sizes of texts kept (a reload: fonts may be new)
+void pd_text_cache_clear(void);
 void pd_text(cairo_t *cr, const char *font, const char *text, double x, double y,
 	double w, double h, uint32_t color, enum pd_align align);
 /* Word-wrapped text of at most max_lines lines (0: any); returns its height. */

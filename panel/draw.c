@@ -131,12 +131,91 @@ void pd_border_sunken_thin(cairo_t *cr, double x, double y, double w, double h) 
 	cairo_restore(cr);
 }
 
+/*
+ * Text is drawn hundreds of times a redraw of the taskbar, and most widgets
+ * measure their text before drawing it. So there is one Pango context (made
+ * fit for each cairo context in turn, which costs nothing when it already is),
+ * the few fonts are parsed once, and the size of a text is kept: the next
+ * redraw that measures it again only looks it up. Per thread, though only the
+ * main one draws.
+ */
+#define FONTS_MAX 32
+#define SIZES_BUCKETS 1024
+#define SIZES_MAX 4096
+
+struct font_entry {
+	char *name;
+	PangoFontDescription *desc;
+};
+
+struct size_entry {
+	struct size_entry *next;
+	uint32_t hash;
+	double xx, yx, xy, yy; // the cairo matrix: the size is in device units scaled back
+	unsigned long options;  // the hash of the surface's font options
+	int w, h;
+	size_t font_len;
+	char key[];             // font, NUL, text, NUL
+};
+
+static __thread PangoContext *context;
+static __thread struct font_entry fonts[FONTS_MAX];
+static __thread int nfonts;
+static __thread struct size_entry *sizes[SIZES_BUCKETS];
+static __thread int nsizes;
+static __thread cairo_font_options_t *surface_options;
+
+static void sizes_clear(void) {
+	for (int b = 0; b < SIZES_BUCKETS; b++) {
+		while (sizes[b]) {
+			struct size_entry *e = sizes[b];
+			sizes[b] = e->next;
+			free(e);
+		}
+	}
+	nsizes = 0;
+}
+
+void pd_text_cache_clear(void) {
+	sizes_clear();
+	for (int i = 0; i < nfonts; i++) {
+		free(fonts[i].name);
+		pango_font_description_free(fonts[i].desc);
+	}
+	nfonts = 0;
+	if (context) {
+		g_object_unref(context); // fonts installed since are found by a new one
+		context = NULL;
+	}
+}
+
+static const PangoFontDescription *font_desc(const char *font) {
+	for (int i = 0; i < nfonts; i++) {
+		if (strcmp(fonts[i].name, font) == 0) {
+			return fonts[i].desc;
+		}
+	}
+	if (nfonts == FONTS_MAX) {
+		// more fonts than a theme has: start over (no layout outlives a call here)
+		for (int i = 0; i < nfonts; i++) {
+			free(fonts[i].name);
+			pango_font_description_free(fonts[i].desc);
+		}
+		nfonts = 0;
+	}
+	fonts[nfonts].name = strdup(font);
+	fonts[nfonts].desc = pango_font_description_from_string(font);
+	return fonts[nfonts++].desc;
+}
+
 static PangoLayout *make_layout(cairo_t *cr, const char *font, const char *text,
 		double width) {
-	PangoLayout *layout = pango_cairo_create_layout(cr);
-	PangoFontDescription *desc = pango_font_description_from_string(font);
-	pango_layout_set_font_description(layout, desc);
-	pango_font_description_free(desc);
+	if (!context) {
+		context = pango_font_map_create_context(pango_cairo_font_map_get_default());
+	}
+	pango_cairo_update_context(cr, context);
+	PangoLayout *layout = pango_layout_new(context);
+	pango_layout_set_font_description(layout, font_desc(font ? font : ""));
 	pango_layout_set_text(layout, text ? text : "", -1);
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	if (width > 0) {
@@ -145,17 +224,74 @@ static PangoLayout *make_layout(cairo_t *cr, const char *font, const char *text,
 	return layout;
 }
 
+static uint32_t size_hash(const char *font, const char *text, const cairo_matrix_t *m,
+		unsigned long options) {
+	uint32_t h = 2166136261u;
+	for (const char *s = font; *s; s++) {
+		h = (h ^ (uint8_t)*s) * 16777619u;
+	}
+	h = (h ^ 0xff) * 16777619u;
+	for (const char *s = text; *s; s++) {
+		h = (h ^ (uint8_t)*s) * 16777619u;
+	}
+	double parts[4] = { m->xx, m->yx, m->xy, m->yy };
+	const uint8_t *bytes = (const uint8_t *)parts;
+	for (size_t i = 0; i < sizeof(parts); i++) {
+		h = (h ^ bytes[i]) * 16777619u;
+	}
+	return (h ^ (uint32_t)options) * 16777619u;
+}
+
 void pd_text_size(cairo_t *cr, const char *font, const char *text, int *w, int *h) {
-	PangoLayout *layout = make_layout(cr, font, text, -1);
+	font = font ? font : "";
+	text = text ? text : "";
+	cairo_matrix_t m;
+	cairo_get_matrix(cr, &m);
+	if (!surface_options) {
+		surface_options = cairo_font_options_create();
+	}
+	cairo_surface_get_font_options(cairo_get_target(cr), surface_options);
+	unsigned long options = cairo_font_options_hash(surface_options);
+	uint32_t hash = size_hash(font, text, &m, options);
+	size_t font_len = strlen(font);
+	struct size_entry *found = NULL;
+	for (struct size_entry *e = sizes[hash % SIZES_BUCKETS]; e; e = e->next) {
+		if (e->hash == hash && e->xx == m.xx && e->yx == m.yx && e->xy == m.xy &&
+				e->yy == m.yy && e->options == options && e->font_len == font_len &&
+				strcmp(e->key, font) == 0 && strcmp(e->key + font_len + 1, text) == 0) {
+			found = e;
+			break;
+		}
+	}
 	int tw, th;
-	pango_layout_get_pixel_size(layout, &tw, &th);
+	if (found) {
+		tw = found->w;
+		th = found->h;
+	} else {
+		PangoLayout *layout = make_layout(cr, font, text, -1);
+		pango_layout_get_pixel_size(layout, &tw, &th);
+		g_object_unref(layout);
+		if (nsizes >= SIZES_MAX) {
+			sizes_clear(); // texts change (clocks, titles): what is still shown comes back
+		}
+		size_t text_len = strlen(text);
+		struct size_entry *e = malloc(sizeof(*e) + font_len + text_len + 2);
+		if (e) {
+			*e = (struct size_entry){ .hash = hash, .xx = m.xx, .yx = m.yx, .xy = m.xy,
+				.yy = m.yy, .options = options, .w = tw, .h = th, .font_len = font_len };
+			memcpy(e->key, font, font_len + 1);
+			memcpy(e->key + font_len + 1, text, text_len + 1);
+			e->next = sizes[hash % SIZES_BUCKETS];
+			sizes[hash % SIZES_BUCKETS] = e;
+			nsizes++;
+		}
+	}
 	if (w) {
 		*w = tw;
 	}
 	if (h) {
 		*h = th;
 	}
-	g_object_unref(layout);
 }
 
 void pd_text(cairo_t *cr, const char *font, const char *text, double x, double y,
