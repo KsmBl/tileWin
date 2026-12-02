@@ -1388,6 +1388,15 @@ test(
 )
 
 test(
+	'alttab-flip',
+	find_program('alttab_flip.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [keyboard_tool],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
 	'frame-resize',
 	find_program('frame_resize.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

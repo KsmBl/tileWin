@@ -13,6 +13,9 @@
  *                          "down", "left", "right"
  *   hold alt <ms>          holds Alt down that long (for a pointer tool that
  *                          scrolls meanwhile), then lets go
+ *   down alt, up alt       presses Alt and keeps it held over the next steps
+ *                          (Alt+Tab, Tab, Tab ...), and lets it go
+ *   wait <ms>              does nothing that long
  *
  * The modifiers have to be announced as well as pressed: a virtual keyboard
  * that only sends the key events leaves the compositor thinking nothing is
@@ -93,13 +96,15 @@ static bool code_of(const char *name, uint32_t *code) {
 	return false;
 }
 
+static uint32_t held; // modifiers held down over the steps ("down alt")
+
 static void press(uint32_t code, uint32_t mods) {
-	zwp_virtual_keyboard_v1_modifiers(keyboard, mods, 0, 0, 0);
+	zwp_virtual_keyboard_v1_modifiers(keyboard, mods | held, 0, 0, 0);
 	zwp_virtual_keyboard_v1_key(keyboard, now_ms(), code, WL_KEYBOARD_KEY_STATE_PRESSED);
 	wl_display_flush(display);
 	rest(30);
 	zwp_virtual_keyboard_v1_key(keyboard, now_ms(), code, WL_KEYBOARD_KEY_STATE_RELEASED);
-	zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
+	zwp_virtual_keyboard_v1_modifiers(keyboard, held, 0, 0, 0);
 	wl_display_flush(display);
 	rest(30);
 }
@@ -186,6 +191,20 @@ int main(int argc, char **argv) {
 			zwp_virtual_keyboard_v1_modifiers(keyboard, 0, 0, 0, 0);
 			wl_display_flush(display);
 			i += 3;
+		} else if ((strcmp(argv[i], "down") == 0 || strcmp(argv[i], "up") == 0) &&
+				i + 1 < argc && strcmp(argv[i + 1], "alt") == 0) {
+			bool down = argv[i][0] == 'd';
+			held = down ? held | MOD_ALT : held & ~MOD_ALT;
+			zwp_virtual_keyboard_v1_key(keyboard, now_ms(), KEY_LEFTALT, down ?
+				WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+			zwp_virtual_keyboard_v1_modifiers(keyboard, held, 0, 0, 0);
+			wl_display_flush(display);
+			rest(30);
+			i += 2;
+		} else if (strcmp(argv[i], "wait") == 0 && i + 1 < argc) {
+			wl_display_flush(display);
+			rest(atoi(argv[i + 1]));
+			i += 2;
 		} else if (strcmp(argv[i], "key") == 0 && i + 2 < argc) {
 			uint32_t mods = 0;
 			if (strstr(argv[i + 1], "ctrl")) {

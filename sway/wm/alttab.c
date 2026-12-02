@@ -1,5 +1,6 @@
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_scene.h>
@@ -28,7 +29,33 @@ static struct {
 	double offset, offset_start; // cards away from where they belong, towards 0
 	struct timespec stepped;
 	struct wl_event_source *timer;
+	/*
+	 * Flip 3D keeps its wash and its title while the stack slides: only the
+	 * cards are built again for each step of the slide, and the title (a
+	 * picture as wide as the screen) is drawn again only for another one.
+	 */
+	struct sway_output *flip_output; // what the tree was built for; NULL: not flip
+	struct wlr_box flip_box;          // and where that screen was then
+	struct wlr_scene_rect *wash;
+	struct wlr_scene_tree *cards;
+	struct sway_container *title_con;
+	char *title_text;
+	float title_scale;
 } state;
+
+static void drop_tree(void) {
+	if (state.tree) {
+		wlr_scene_node_destroy(&state.tree->node);
+	}
+	state.tree = NULL;
+	state.buffer = NULL;
+	state.flip_output = NULL;
+	state.wash = NULL;
+	state.cards = NULL;
+	state.title_con = NULL;
+	free(state.title_text);
+	state.title_text = NULL;
+}
 
 bool tw_alttab_active(void) {
 	return state.active;
@@ -68,11 +95,7 @@ static void finish(void) {
 		list_free(state.items);
 		state.items = NULL;
 	}
-	if (state.tree) {
-		wlr_scene_node_destroy(&state.tree->node);
-		state.tree = NULL;
-		state.buffer = NULL;
-	}
+	drop_tree();
 }
 
 /* ---------- Flip 3D: the windows themselves, stacked in perspective ---------- */
@@ -99,21 +122,35 @@ static void color_floats(uint32_t color, float out[4]) {
 }
 
 static void render_flip(struct sway_output *output, int n) {
-	// the stack is built anew for every step, in the order it is shown in
-	if (state.tree) {
-		wlr_scene_node_destroy(&state.tree->node);
-		state.tree = NULL;
-		state.buffer = NULL;
+	struct wlr_box box = { output->lx, output->ly, output->width, output->height };
+	if (!state.tree || state.flip_output != output || !state.wash ||
+			memcmp(&box, &state.flip_box, sizeof(box)) != 0) {
+		drop_tree(); // the first step, another screen, or the other style before
+		state.tree = wlr_scene_tree_create(root->layers.seat);
+		if (!state.tree) {
+			return;
+		}
+		state.flip_output = output;
+		state.flip_box = box;
+		wlr_scene_node_set_position(&state.tree->node, output->lx, output->ly);
+		float wash[4];
+		color_floats(tw_style_alttab_wash(tw_theme), wash);
+		state.wash = wlr_scene_rect_create(state.tree, output->width, output->height, wash);
+		if (!state.wash) {
+			drop_tree();
+			return;
+		}
 	}
-	state.tree = wlr_scene_tree_create(root->layers.seat);
-	if (!state.tree) {
+	// the cards are built anew for every step, in the order they are shown in,
+	// between the wash and the title
+	if (state.cards) {
+		wlr_scene_node_destroy(&state.cards->node);
+	}
+	state.cards = wlr_scene_tree_create(state.tree);
+	if (!state.cards) {
 		return;
 	}
-	wlr_scene_node_set_position(&state.tree->node, output->lx, output->ly);
-
-	float wash[4];
-	color_floats(tw_style_alttab_wash(tw_theme), wash);
-	wlr_scene_rect_create(state.tree, output->width, output->height, wash);
+	wlr_scene_node_place_above(&state.cards->node, &state.wash->node);
 
 	int shown = n < FLIP_CARDS ? n : FLIP_CARDS;
 	double max_w = output->width * 0.44, max_h = output->height * 0.5;
@@ -139,29 +176,39 @@ static void render_flip(struct sway_output *output, int n) {
 		double sx = fit, sy = fit * FLIP_SQUASH;
 		double cw = w * sx, ch = h * sy;
 		double x = cx + depth * dx - cw / 2, y = cy - depth * dy - ch / 2;
-		struct wlr_scene_rect *edge = wlr_scene_rect_create(state.tree,
+		struct wlr_scene_rect *edge = wlr_scene_rect_create(state.cards,
 			(int)round(cw) + 4, (int)round(ch) + 4, frame);
 		if (edge) {
 			wlr_scene_node_set_position(&edge->node, (int)round(x) - 2, (int)round(y) - 2);
 		}
-		tw_snapshot_view(state.tree, con->view, sx, sy, x, y);
+		tw_snapshot_view(state.cards, con->view, sx, sy, x, y);
 	}
 
 	struct sway_container *front = state.items->items[state.index];
+	const char *title = front->title ? front->title : "";
 	float scale = output->wlr_output->scale;
+	if (state.buffer && state.title_con == front && state.title_scale == scale &&
+			state.title_text && strcmp(state.title_text, title) == 0) {
+		return; // the same title: the picture of it stays
+	}
 	int pw = (int)ceil(output->width * scale), ph = (int)ceil(FLIP_TITLE * scale);
 	cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
 	cairo_t *cr = cairo_create(surface);
 	cairo_scale(cr, scale, scale);
-	tw_style_draw_alttab_title(cr, tw_theme, front->title ? front->title : "",
-		output->width, FLIP_TITLE);
+	tw_style_draw_alttab_title(cr, tw_theme, title, output->width, FLIP_TITLE);
 	cairo_destroy(cr);
-	state.buffer = wlr_scene_buffer_create(state.tree, NULL);
+	if (!state.buffer) {
+		state.buffer = wlr_scene_buffer_create(state.tree, NULL);
+	}
 	if (!state.buffer) {
 		cairo_surface_destroy(surface);
 		return;
 	}
 	tw_scene_buffer_set_surface(state.buffer, surface, output->width, FLIP_TITLE);
+	state.title_con = front;
+	state.title_scale = scale;
+	free(state.title_text);
+	state.title_text = strdup(title);
 	wlr_scene_node_set_position(&state.buffer->node, 0,
 		(int)(output->height * 0.82));
 }
@@ -236,6 +283,9 @@ static void render(void) {
 	float scale = output->wlr_output->scale;
 	int w, h, cols;
 	tw_style_alttab_size(tw_theme, n, output->width - 80, &w, &h, &cols);
+	if (state.flip_output) {
+		drop_tree(); // Flip 3D's before: this one is built differently
+	}
 
 	struct tw_alttab_item *items = calloc(n, sizeof(*items));
 	for (int i = 0; i < n; i++) {
