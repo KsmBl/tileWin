@@ -113,10 +113,11 @@ struct config {
 
 struct centry {
 	struct centry *next;
-	char *key;
+	uint32_t hash;   // of the key: its bucket, and most other keys told apart at once
 	uint8_t *msg;
-	size_t len;
+	size_t len, cap; // the answer, and the room it has (kept for the next one)
 	int64_t stored, expires, used; // ms
+	char key[];      // in the same allocation
 };
 
 struct sentry {
@@ -861,24 +862,27 @@ static void cache_key(char *key, size_t size, const struct dns_question *q) {
 	snprintf(key, size, "%s %u %u", q->name, q->type, q->qclass);
 }
 
-static struct centry *cache_find(const char *key) {
-	for (struct centry *e = d.cache[hash_str(key) % BUCKETS]; e; e = e->next) {
-		if (strcmp(e->key, key) == 0) {
+static struct centry *cache_find_hashed(const char *key, uint32_t hash) {
+	for (struct centry *e = d.cache[hash % BUCKETS]; e; e = e->next) {
+		if (e->hash == hash && strcmp(e->key, key) == 0) {
 			return e;
 		}
 	}
 	return NULL;
 }
 
+static struct centry *cache_find(const char *key) {
+	return cache_find_hashed(key, hash_str(key));
+}
+
 static void cache_remove(struct centry *victim) {
-	struct centry **at = &d.cache[hash_str(victim->key) % BUCKETS];
+	struct centry **at = &d.cache[victim->hash % BUCKETS];
 	while (*at && *at != victim) {
 		at = &(*at)->next;
 	}
 	if (*at) {
 		*at = victim->next;
 	}
-	free(victim->key);
 	free(victim->msg);
 	free(victim);
 	d.ncache--;
@@ -896,7 +900,6 @@ static void cache_clear(void) {
 static struct centry *cache_unlink(struct centry **at) {
 	struct centry *e = *at;
 	*at = e->next;
-	free(e->key);
 	free(e->msg);
 	free(e);
 	d.ncache--;
@@ -1012,21 +1015,33 @@ static uint32_t cache_store(const struct dns_question *q, const uint8_t *msg, si
 	}
 	char key[DNS_NAME_MAX + 32];
 	cache_key(key, sizeof(key), q);
-	struct centry *e = cache_find(key);
+	uint32_t hash = hash_str(key);
+	struct centry *e = cache_find_hashed(key, hash);
 	if (!e) {
 		if (d.ncache >= d.conf.cache_size) {
 			cache_make_room(now);
 		}
-		e = calloc(1, sizeof(*e));
-		e->key = strdup(key);
-		uint32_t b = hash_str(key) % BUCKETS;
-		e->next = d.cache[b];
-		d.cache[b] = e;
+		size_t klen = strlen(key) + 1;
+		e = calloc(1, sizeof(*e) + klen);
+		if (!e) {
+			return 0;
+		}
+		memcpy(e->key, key, klen);
+		e->hash = hash;
+		e->next = d.cache[hash % BUCKETS];
+		d.cache[hash % BUCKETS] = e;
 		d.ncache++;
 		e->used = now;
 	}
-	free(e->msg);
-	e->msg = malloc(len);
+	if (len > e->cap) {
+		uint8_t *grown = realloc(e->msg, len);
+		if (!grown) {
+			e->expires = 0; // gone at the next look
+			return 0;
+		}
+		e->msg = grown;
+		e->cap = len;
+	}
 	memcpy(e->msg, msg, len);
 	e->len = len;
 	e->stored = now;
