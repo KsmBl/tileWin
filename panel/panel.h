@@ -180,6 +180,7 @@ struct pwindow {
 	int64_t parent; // the window it is a dialog of, 0 for none
 	int x, y, width, height; // its frame, title bar included, on its output
 	int title_height;        // the title bar at the top of it
+	int output_x, output_y;  // where its output is in the layout
 };
 
 struct pworkspace {

@@ -102,6 +102,18 @@ static void rect_of(json_object *node, const char *key, int *x, int *y, int *w, 
 	}
 }
 
+/* The frame: the content and the title bar above it, on its output. */
+static void set_frame(struct pwindow *w, json_object *node) {
+	int x, y, width, height, dx, dy, dw, dh;
+	rect_of(node, "rect", &x, &y, &width, &height);
+	rect_of(node, "deco_rect", &dx, &dy, &dw, &dh);
+	w->x = x - w->output_x;
+	w->y = y - dh - w->output_y;
+	w->width = width;
+	w->height = height + dh;
+	w->title_height = dh;
+}
+
 static void walk_tree(json_object *node, struct walk_ctx *ctx) {
 	const char *type = jstr(node, "type");
 	const char *name = jstr(node, "name");
@@ -124,15 +136,9 @@ static void walk_tree(json_object *node, struct walk_ctx *ctx) {
 		w->workspace = strdup(ctx->workspace);
 		w->output = strdup(ctx->output ? ctx->output : "");
 		w->order = ctx->order++;
-		// the frame: the content and the title bar above it
-		int x, y, width, height, dx, dy, dw, dh;
-		rect_of(node, "rect", &x, &y, &width, &height);
-		rect_of(node, "deco_rect", &dx, &dy, &dw, &dh);
-		w->x = x - ctx->output_x;
-		w->y = y - dh - ctx->output_y;
-		w->width = width;
-		w->height = height + dh;
-		w->title_height = dh;
+		w->output_x = ctx->output_x;
+		w->output_y = ctx->output_y;
+		set_frame(w, node);
 		list_add(ctx->windows, w);
 	}
 	const char *children[] = { "nodes", "floating_nodes" };
@@ -474,8 +480,10 @@ static void handle_window_event(struct panel *panel, json_object *event) {
 			o->focused = o == w;
 		}
 		panel->state.focused_window = w->id;
-		// the focused window may live on another workspace/output now
-		schedule_tree_refresh(panel);
+		// no tree read again for it: focus going to another workspace comes with
+		// a workspace event, which reads it; a window moved or resized since
+		// gets its frame from the event
+		set_frame(w, con);
 	}
 	notify_widgets(panel);
 }
