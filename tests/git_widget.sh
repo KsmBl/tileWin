@@ -136,6 +136,25 @@ if [ "$kept" -le "$empty" ]; then
 	fail "the reading was dropped as soon as the window went; it should stay"
 fi
 
+# committed, the tree is clean: the lines added go from the bar; changed
+# again, they come back (they are asked only when a file is changed)
+git -C "$repo" commit -qam "second"
+sleep 7
+shot_area "$work/clean.png"
+clean=$("$count" "$work/clean.png" $area_x $area_y $area_width $area_height)
+echo "with the change committed the bar drew $clean pixels there"
+if [ "$clean" -ge "$kept" ] || [ "$clean" -le "$empty" ]; then
+	fail "a clean tree should show the branch alone ($clean pixels, $kept with a change)"
+fi
+printf 'four\nfive\nsix\n' >> "$repo/file.txt"
+sleep 7
+shot_area "$work/changed.png"
+changed=$("$count" "$work/changed.png" $area_x $area_y $area_width $area_height)
+echo "with lines added again the bar drew $changed pixels there"
+if [ "$changed" -le "$clean" ]; then
+	fail "lines added to a clean tree did not show up ($changed pixels, $clean clean)"
+fi
+
 if [ "$failures" -gt 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1

@@ -357,15 +357,23 @@ static void git_readable(int fd, short mask, void *data) {
  * One shell, its git commands' answers each behind a marker: asking in one go
  * keeps it to a single shell per refresh however much is being shown. The
  * branch comes with the status; the newest tag hardly ever changes, so it is
- * asked only now and then ($2 = "tag"): two git commands a refresh, not four.
+ * asked only now and then ($2 = "tag"). The lines added and removed are asked
+ * only when the status has a file of the repository changed: each of the two
+ * goes through the whole working tree, and most of the time it is clean.
+ * Neither writes the index (--no-optional-locks), so they never get in the way
+ * of a git command of one's own.
  */
 #define TAG_EVERY_S 60
 
 static const char *const GIT_SCRIPT =
 	"cd \"$1\" 2>/dev/null || exit 1\n"
 	"if [ \"$2\" = tag ]; then printf '@tag\\n'; git describe --tags --abbrev=0 2>/dev/null; fi\n"
-	"printf '@numstat\\n'; git diff HEAD --numstat 2>/dev/null\n"
-	"printf '@status\\n'; git status --porcelain=v1 -b 2>/dev/null\n";
+	"s=$(git --no-optional-locks status --porcelain=v1 -b 2>/dev/null)\n"
+	"printf '@status\\n%s\\n' \"$s\"\n"
+	"set -f; IFS='\n'\n"
+	"for l in $s; do case $l in '##'*|'?\?'*) ;; *)\n"
+	"\tprintf '@numstat\\n'; exec git --no-optional-locks diff HEAD --numstat 2>/dev/null;;\n"
+	"esac; done\n";
 
 static void git_start(struct widget *w, const char *repo) {
 	struct git_state *g = w->data;
