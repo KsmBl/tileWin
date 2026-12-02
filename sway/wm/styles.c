@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <pango/pangocairo.h>
@@ -309,12 +310,53 @@ static void fill_gradient(cairo_t *cr, const struct tw_theme *t, const char *key
 	cairo_pattern_destroy(p);
 }
 
+/*
+ * One Pango context for all the text of the title bars, made fit for each
+ * cairo context in turn, and the fonts parsed once: a title bar is drawn again
+ * for each change of its title, and a new context and font for each of them
+ * cost about as much as laying the title out. (The compositor, the polkit
+ * agent and the others drawing with these all draw on one thread.) No layout
+ * outlives its call.
+ */
+#define FONTS_MAX 16
+
+static PangoContext *text_context;
+static struct {
+	char *name;
+	PangoFontDescription *desc;
+} fonts[FONTS_MAX];
+static int nfonts;
+
+static void forget_fonts(void) {
+	for (int i = 0; i < nfonts; i++) {
+		free(fonts[i].name);
+		pango_font_description_free(fonts[i].desc);
+	}
+	nfonts = 0;
+}
+
+static const PangoFontDescription *font_desc(const char *font) {
+	for (int i = 0; i < nfonts; i++) {
+		if (strcmp(fonts[i].name, font) == 0) {
+			return fonts[i].desc;
+		}
+	}
+	if (nfonts == FONTS_MAX) {
+		forget_fonts();
+	}
+	fonts[nfonts].name = strdup(font);
+	fonts[nfonts].desc = pango_font_description_from_string(font);
+	return fonts[nfonts++].desc;
+}
+
 static PangoLayout *make_layout(cairo_t *cr, const char *font, const char *text,
 		double max_width) {
-	PangoLayout *layout = pango_cairo_create_layout(cr);
-	PangoFontDescription *desc = pango_font_description_from_string(font);
-	pango_layout_set_font_description(layout, desc);
-	pango_font_description_free(desc);
+	if (!text_context) {
+		text_context = pango_font_map_create_context(pango_cairo_font_map_get_default());
+	}
+	pango_cairo_update_context(cr, text_context);
+	PangoLayout *layout = pango_layout_new(text_context);
+	pango_layout_set_font_description(layout, font_desc(font ? font : ""));
 	pango_layout_set_text(layout, text ? text : "", -1);
 	pango_layout_set_single_paragraph_mode(layout, true);
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
