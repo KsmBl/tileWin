@@ -1,3 +1,4 @@
+#define _GNU_SOURCE // vfork
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -117,7 +118,9 @@ struct proc *proc_run(struct panel *panel, const char *command, bool listen,
 		return NULL;
 	}
 	pid_t parent = getpid();
-	pid_t pid = fork();
+	// vfork: the taskbar's memory is not copied for a child that only sets up
+	// its descriptors and execs (system calls only, as a vfork child must)
+	pid_t pid = vfork();
 	if (pid < 0) {
 		close(fds[0]);
 		close(fds[1]);
@@ -169,7 +172,7 @@ void proc_cancel(struct proc *proc) {
 }
 
 void proc_spawn(const char *command) {
-	pid_t pid = fork();
+	pid_t pid = vfork(); // see proc_run
 	if (pid == 0) {
 		setsid();
 		int devnull = open("/dev/null", O_RDWR);

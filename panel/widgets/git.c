@@ -395,7 +395,7 @@ static void git_start(struct widget *w, const char *repo) {
 	}
 	g->asked_tag = !g->repo || strcmp(g->repo, repo) != 0 ||
 		time(NULL) - g->tag_checked >= TAG_EVERY_S;
-	pid_t pid = fork();
+	pid_t pid = vfork(); // the taskbar is not copied for an exec (see proc_run)
 	if (pid == 0) {
 		signal(SIGPIPE, SIG_DFL);
 		dup2(fds[1], STDOUT_FILENO);

@@ -253,7 +253,7 @@ static void start_check(struct widget *w) {
 		return;
 	}
 	bool quiet = strcmp(widget_conf(w, "notify", "yes"), "no") == 0;
-	pid_t pid = fork();
+	pid_t pid = vfork(); // the taskbar is not copied for an exec (see proc_run)
 	if (pid == 0) {
 		setsid();
 		int null = open("/dev/null", O_RDWR);
