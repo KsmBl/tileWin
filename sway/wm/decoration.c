@@ -241,13 +241,26 @@ void tw_deco_arrange(struct sway_container *con, int width, int height) {
 	struct wlr_box top = { -grab, -grab, width + 2 * grab, in.top + grab };
 	render_strip(con, TW_STRIP_TOP, &top, &frame, scale);
 	if (!frame_ok) {
+		// only wider or narrower: the left and the right strip look the same at
+		// any width (tests/test_frame_strips.c), so they are not drawn again and
+		// the right one only moves. (The top and the bottom change with the
+		// height in some themes: they are drawn again for any new size.)
+		bool sides_ok = tw->frame_cache.valid && tw->frame_cache.height == height &&
+			tw->frame_cache.focused == focused && tw->frame_cache.maximized == maximized &&
+			tw->frame_cache.dialog == dialog && tw->frame_cache.scale == scale &&
+			tw->frame_cache.theme_generation == tw_theme_generation &&
+			tw->strips[TW_STRIP_LEFT] && tw->strips[TW_STRIP_RIGHT];
 		int mid_h = height - in.top - in.bottom;
 		struct wlr_box bottom = { -grab, height - in.bottom, width + 2 * grab, in.bottom + grab };
 		struct wlr_box left = { -grab, in.top, in.left + grab, mid_h };
 		struct wlr_box right = { width - in.right, in.top, in.right + grab, mid_h };
 		render_strip(con, TW_STRIP_BOTTOM, &bottom, &frame, scale);
-		render_strip(con, TW_STRIP_LEFT, &left, &frame, scale);
-		render_strip(con, TW_STRIP_RIGHT, &right, &frame, scale);
+		if (sides_ok) {
+			wlr_scene_node_set_position(&tw->strips[TW_STRIP_RIGHT]->node, right.x, right.y);
+		} else {
+			render_strip(con, TW_STRIP_LEFT, &left, &frame, scale);
+			render_strip(con, TW_STRIP_RIGHT, &right, &frame, scale);
+		}
 	}
 
 	tw->frame_cache.valid = true;

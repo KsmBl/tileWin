@@ -225,6 +225,23 @@ test(
 )
 
 test(
+	'frame-strips',
+	executable(
+		'test-frame-strips',
+		['test_frame_strips.c', '../sway/wm/styles.c'],
+		include_directories: sway_inc,
+		link_with: lib_sway_common,
+		dependencies: [cairo, gdk_pixbuf, jsonc, pango, pangocairo, rsvg, math,
+			wlroots.partial_dependency(compile_args: true, includes: true)],
+	),
+	env: {
+		'TILEWIN_DATADIR': meson.project_source_root(),
+		'XDG_CONFIG_HOME': meson.current_build_dir() / 'no-config',
+	},
+	suite: 'unit',
+)
+
+test(
 	'themes',
 	executable(
 		'test-themes',
@@ -1367,6 +1384,14 @@ test(
 	depends: [pointer_tool, keyboard_tool],
 	suite: 'gui',
 	priority: 10, # one of the longest: started first, not left for the end
+	timeout: 120,
+)
+
+test(
+	'frame-resize',
+	find_program('frame_resize.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
 	timeout: 120,
 )
 
