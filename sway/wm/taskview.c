@@ -49,6 +49,7 @@
 #define LABEL_H 26
 #define DRAG_THRESHOLD 8
 #define REFRESH_MS 1000
+#define TILE 256 // the chrome is shown in tiles this big (logical pixels)
 
 struct tv_window {
 	struct sway_container *con;
@@ -81,7 +82,20 @@ static struct {
 	struct sway_output *output;
 	struct sway_workspace *shown; // desktop whose windows are shown
 	struct wlr_scene_tree *tree;
-	struct wlr_scene_buffer *chrome;
+	/*
+	 * The chrome (the backdrop, the titles of the windows, the desktops) is
+	 * drawn into one picture of the screen that is kept, and shown in tiles
+	 * that share its pixels: a change of the hover draws again only the boxes
+	 * of what was and what is hovered, and only their tiles are handed over
+	 * again (it was a new picture of the whole screen, at 4K some 33 MB, for
+	 * every move from one window to the next and every second).
+	 */
+	struct wlr_scene_tree *chrome;
+	struct wlr_scene_buffer **tiles;
+	int tiles_x, tiles_y, tile_px; // tile_px: a tile in buffer pixels
+	cairo_surface_t *canvas;
+	float canvas_scale;
+	uint32_t layout_sig, content_sig; // of what was shown at the last build
 	struct wlr_scene_tree *thumbs;
 	list_t *windows; // struct tv_window *
 	list_t *desks;   // struct tv_desk *
@@ -256,24 +270,42 @@ static bool target_is(enum tv_target target, int index) {
 	return tv.hover == target && tv.hover_index == index;
 }
 
-static void render_chrome(void) {
-	if (!tv.active || !tv.chrome) {
-		return;
-	}
+/* All that a window's card draws: its highlight and the frame of the selection too. */
+static struct wlr_box window_reach(const struct tv_window *w) {
+	return (struct wlr_box){ w->card.x - 10, w->card.y - 8, w->card.width + 20,
+		w->card.height + 18 };
+}
+
+/* All that a desktop draws: its frame, its close button and its name. */
+static struct wlr_box desk_reach(const struct tv_desk *d) {
+	return (struct wlr_box){ d->preview.x - DESK_GAP / 2 - 2, d->preview.y - 8,
+		d->preview.width + DESK_GAP + 4, d->preview.height + LABEL_H + 16 };
+}
+
+static bool meets(const struct wlr_box *a, const struct wlr_box *b) {
+	return a->x < b->x + b->width && b->x < a->x + a->width &&
+		a->y < b->y + b->height && b->y < a->y + a->height;
+}
+
+/* The chrome where it meets the box; the cairo context is clipped to it. */
+static void paint_chrome(cairo_t *cr, const struct wlr_box *dirty) {
 	int W = tv.output->width, H = tv.output->height;
 	float scale = tv.output->wlr_output->scale;
-	cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
-		(int)ceil(W * scale), (int)ceil(H * scale));
-	cairo_t *cr = cairo_create(surface);
-	cairo_scale(cr, scale, scale);
-
 	uint32_t fg = theme_color("taskview.fg", 0xffffffff);
 	uint32_t hover_bg = theme_color("taskview.hover", 0xffffff26);
+	// the backdrop replaces what was there: the picture is kept between draws
+	cairo_save(cr);
+	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
 	cairo_set_source_u32(cr, theme_color("taskview.bg", 0x141414d8));
 	cairo_paint(cr);
+	cairo_restore(cr);
 
 	for (int i = 0; i < tv.windows->length; i++) {
 		struct tv_window *w = tv.windows->items[i];
+		struct wlr_box reach = window_reach(w);
+		if (!meets(&reach, dirty)) {
+			continue;
+		}
 		bool dragged = tv.press.dragging && tv.press.index == i;
 		bool hot = !tv.press.dragging && (target_is(TV_WINDOW, i) || target_is(TV_WINDOW_CLOSE, i));
 		bool selected = i == tv.selected;
@@ -332,6 +364,13 @@ static void render_chrome(void) {
 			continue;
 		}
 		struct wlr_box p = d->preview;
+		struct wlr_box reach = desk_reach(d);
+		if (!meets(&reach, dirty)) {
+			if (!d->is_new) {
+				number++; // the numbers of the names go on
+			}
+			continue;
+		}
 		bool desk_drag = tv.press.dragging && tv.press.target == TV_DESK;
 		bool hot = !desk_drag && (target_is(TV_DESK, i) || target_is(TV_DESK_CLOSE, i));
 		if (d->is_new) {
@@ -403,8 +442,160 @@ static void render_chrome(void) {
 		cairo_set_source_u32(cr, accent());
 		cairo_fill(cr);
 	}
+}
+
+static const cairo_user_data_key_t canvas_key;
+
+static void drop_canvas(void) {
+	if (tv.tiles) {
+		for (int i = 0; i < tv.tiles_x * tv.tiles_y; i++) {
+			if (tv.tiles[i]) {
+				wlr_scene_node_destroy(&tv.tiles[i]->node);
+			}
+		}
+		free(tv.tiles);
+	}
+	tv.tiles = NULL;
+	tv.tiles_x = tv.tiles_y = 0;
+	if (tv.canvas) {
+		cairo_surface_destroy(tv.canvas); // the tiles shown still hold it
+	}
+	tv.canvas = NULL;
+}
+
+/* The picture and its tiles for the size and scale of the screen; false if none. */
+static bool ensure_canvas(void) {
+	float scale = tv.output->wlr_output->scale;
+	int pw = (int)ceil(tv.output->width * scale), ph = (int)ceil(tv.output->height * scale);
+	if (tv.canvas && tv.canvas_scale == scale &&
+			cairo_image_surface_get_width(tv.canvas) == pw &&
+			cairo_image_surface_get_height(tv.canvas) == ph) {
+		return true;
+	}
+	drop_canvas();
+	tv.canvas = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+	if (cairo_surface_status(tv.canvas) != CAIRO_STATUS_SUCCESS) {
+		cairo_surface_destroy(tv.canvas);
+		tv.canvas = NULL;
+		return false;
+	}
+	tv.canvas_scale = scale;
+	// tiles only where they meet whole pixels; at a fractional scale one picture
+	bool whole = scale == floorf(scale) && scale >= 1;
+	tv.tile_px = whole ? TILE * (int)scale : (pw > ph ? pw : ph);
+	tv.tiles_x = (pw + tv.tile_px - 1) / tv.tile_px;
+	tv.tiles_y = (ph + tv.tile_px - 1) / tv.tile_px;
+	tv.tiles = calloc(tv.tiles_x * tv.tiles_y, sizeof(*tv.tiles));
+	if (!tv.tiles) {
+		drop_canvas();
+		return false;
+	}
+	for (int i = 0; i < tv.tiles_x * tv.tiles_y; i++) {
+		tv.tiles[i] = wlr_scene_buffer_create(tv.chrome, NULL);
+	}
+	return true;
+}
+
+/* Hands a tile its part of the picture again. */
+static void show_tile(int tx, int ty) {
+	struct wlr_scene_buffer *node = tv.tiles[ty * tv.tiles_x + tx];
+	if (!node) {
+		return;
+	}
+	int pw = cairo_image_surface_get_width(tv.canvas);
+	int ph = cairo_image_surface_get_height(tv.canvas);
+	int stride = cairo_image_surface_get_stride(tv.canvas);
+	int x = tx * tv.tile_px, y = ty * tv.tile_px;
+	int w = pw - x < tv.tile_px ? pw - x : tv.tile_px;
+	int h = ph - y < tv.tile_px ? ph - y : tv.tile_px;
+	unsigned char *data = cairo_image_surface_get_data(tv.canvas) + (size_t)y * stride + x * 4;
+	cairo_surface_t *tile = cairo_image_surface_create_for_data(data, CAIRO_FORMAT_ARGB32,
+		w, h, stride);
+	// the pixels are the picture's: it lives as long as the tile does
+	cairo_surface_set_user_data(tile, &canvas_key, cairo_surface_reference(tv.canvas),
+		(cairo_destroy_func_t)cairo_surface_destroy);
+	if (tv.tiles_x * tv.tiles_y == 1) {
+		tw_scene_buffer_set_surface(node, tile, tv.output->width, tv.output->height);
+		wlr_scene_node_set_position(&node->node, 0, 0);
+	} else {
+		int s = (int)tv.canvas_scale;
+		tw_scene_buffer_set_surface(node, tile, w / s, h / s);
+		wlr_scene_node_set_position(&node->node, x / s, y / s);
+	}
+}
+
+/* Draws the chrome again where it meets the box (output-local), and shows that. */
+static void render_chrome_box(struct wlr_box dirty) {
+	if (!tv.active || !tv.chrome) {
+		return;
+	}
+	int W = tv.output->width, H = tv.output->height;
+	if (!tv.canvas || tv.canvas_scale != tv.output->wlr_output->scale ||
+			cairo_image_surface_get_width(tv.canvas) !=
+				(int)ceil(W * tv.output->wlr_output->scale) ||
+			cairo_image_surface_get_height(tv.canvas) !=
+				(int)ceil(H * tv.output->wlr_output->scale)) {
+		dirty = (struct wlr_box){ 0, 0, W, H }; // a new picture: all of it
+	}
+	if (!ensure_canvas()) {
+		return;
+	}
+	struct wlr_box screen = { 0, 0, W, H };
+	if (!wlr_box_intersection(&dirty, &dirty, &screen)) {
+		return;
+	}
+	float scale = tv.canvas_scale;
+	cairo_t *cr = cairo_create(tv.canvas);
+	cairo_scale(cr, scale, scale);
+	cairo_rectangle(cr, dirty.x, dirty.y, dirty.width, dirty.height);
+	cairo_clip(cr);
+	paint_chrome(cr, &dirty);
 	cairo_destroy(cr);
-	tw_scene_buffer_set_surface(tv.chrome, surface, W, H);
+	cairo_surface_flush(tv.canvas);
+
+	int x0 = (int)floor(dirty.x * scale), y0 = (int)floor(dirty.y * scale);
+	int x1 = (int)ceil((dirty.x + dirty.width) * scale);
+	int y1 = (int)ceil((dirty.y + dirty.height) * scale);
+	for (int ty = y0 / tv.tile_px; ty < tv.tiles_y && ty * tv.tile_px < y1; ty++) {
+		for (int tx = x0 / tv.tile_px; tx < tv.tiles_x && tx * tv.tile_px < x1; tx++) {
+			show_tile(tx, ty);
+		}
+	}
+}
+
+static void render_chrome(void) {
+	if (tv.active && tv.output) {
+		render_chrome_box((struct wlr_box){ 0, 0, tv.output->width, tv.output->height });
+	}
+}
+
+/* What a hover on that target draws; nothing for none. */
+static struct wlr_box target_reach(enum tv_target target, int index) {
+	if ((target == TV_WINDOW || target == TV_WINDOW_CLOSE) && index >= 0 &&
+			index < tv.windows->length) {
+		return window_reach(tv.windows->items[index]);
+	}
+	if ((target == TV_DESK || target == TV_DESK_CLOSE || target == TV_DESK_LABEL) &&
+			index >= 0 && index < tv.desks->length) {
+		return desk_reach(tv.desks->items[index]);
+	}
+	return (struct wlr_box){ 0 };
+}
+
+/* Draws again what the hover changed: what was hovered and what is now. */
+static void render_hover_change(enum tv_target before, int before_index) {
+	struct wlr_box a = target_reach(before, before_index);
+	struct wlr_box b = target_reach(tv.hover, tv.hover_index);
+	if (wlr_box_empty(&a) && wlr_box_empty(&b)) {
+		return;
+	}
+	if (!wlr_box_empty(&a)) {
+		render_chrome_box(a);
+	}
+	if (!wlr_box_empty(&b) && !(a.x == b.x && a.y == b.y && a.width == b.width &&
+			a.height == b.height)) {
+		render_chrome_box(b);
+	}
 }
 
 /* ---------- thumbnails ---------- */
@@ -550,6 +741,88 @@ static bool output_valid(void) {
 	return tv.output && list_find(root->outputs, tv.output) >= 0 && tv.output->enabled;
 }
 
+/* The copies of the windows, in the desktops and as the cards, where laid out. */
+static void snapshot_all(void) {
+	if (!tv.thumbs) {
+		return;
+	}
+	for (int i = 0; i < tv.desks->length; i++) {
+		snapshot_desk(tv.desks->items[i]);
+	}
+	for (int i = 0; i < tv.windows->length; i++) {
+		struct tv_window *w = tv.windows->items[i];
+		w->tree = wlr_scene_tree_create(tv.thumbs);
+		if (!w->tree) {
+			continue;
+		}
+		wlr_scene_node_set_position(&w->tree->node, w->thumb.x, w->thumb.y);
+		double cw, ch;
+		content_size(w->con, &cw, &ch);
+		tw_snapshot_view(w->tree, w->con->view, w->thumb.width / cw,
+			w->thumb.width / cw, 0, 0);
+	}
+}
+
+static uint32_t mix(uint32_t h, uint64_t v) {
+	for (int i = 0; i < 8; i++, v >>= 8) {
+		h = (h ^ (uint8_t)v) * 16777619u;
+	}
+	return h;
+}
+
+static void sign_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
+	uint32_t *h = data;
+	*h = mix(*h, (uintptr_t)buffer->buffer);
+	*h = mix(*h, (uint64_t)(uint32_t)sx << 32 | (uint32_t)sy);
+	struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+	if (surface) {
+		// a client may draw anew into the buffer it had: its commits count
+		*h = mix(*h, surface->surface->current.seq);
+	}
+}
+
+static uint32_t mix_str(uint32_t h, const char *s) {
+	for (; s && *s; s++) {
+		h = (h ^ (uint8_t)*s) * 16777619u;
+	}
+	return (h ^ 0xff) * 16777619u;
+}
+
+/*
+ * What the view shows, in two parts: the desktops of the screen and their
+ * windows, with their titles, places and sizes (a change builds the view
+ * again), and what their surfaces show (a change only copies them again).
+ * Neither changed: the view stays as it is, chrome and copies.
+ */
+static void signatures(uint32_t *layout, uint32_t *content) {
+	*layout = *content = 2166136261u;
+	*layout = mix(*layout, (uintptr_t)output_get_active_workspace(tv.output));
+	for (int i = 0; i < tv.output->workspaces->length; i++) {
+		struct sway_workspace *ws = tv.output->workspaces->items[i];
+		*layout = mix(*layout, (uintptr_t)ws);
+		*layout = mix_str(*layout, ws->name);
+		list_t *cons = create_list();
+		workspace_for_each_container(ws, collect_view, cons);
+		for (int j = 0; j < cons->length; j++) {
+			struct sway_container *con = cons->items[j];
+			*layout = mix(*layout, (uintptr_t)con);
+			*layout = mix_str(*layout, con->title);
+			*layout = mix(*layout, (uint64_t)(uint32_t)(int)con->pending.content_x << 32 |
+				(uint32_t)(int)con->pending.content_y);
+			*layout = mix(*layout, (uint64_t)(uint32_t)(int)con->pending.content_width << 32 |
+				(uint32_t)(int)con->pending.content_height);
+			*layout = mix(*layout, con->pending.tw_minimized);
+			struct sway_view *view = con->view;
+			struct wlr_scene_tree *source = view->saved_surface_tree ?
+				view->saved_surface_tree : view->content_tree;
+			if (source) {
+				wlr_scene_node_for_each_buffer(&source->node, sign_buffer, content);
+			}
+		}
+		list_free(cons);
+	}
+}
+
 static void rebuild(void) {
 	if (!tv.active) {
 		return;
@@ -591,24 +864,8 @@ static void rebuild(void) {
 	}
 	list_free(cons);
 	layout_windows();
-
-	if (tv.thumbs) {
-		for (int i = 0; i < tv.desks->length; i++) {
-			snapshot_desk(tv.desks->items[i]);
-		}
-		for (int i = 0; i < tv.windows->length; i++) {
-			struct tv_window *w = tv.windows->items[i];
-			w->tree = wlr_scene_tree_create(tv.thumbs);
-			if (!w->tree) {
-				continue;
-			}
-			wlr_scene_node_set_position(&w->tree->node, w->thumb.x, w->thumb.y);
-			double cw, ch;
-			content_size(w->con, &cw, &ch);
-			tw_snapshot_view(w->tree, w->con->view, w->thumb.width / cw,
-				w->thumb.width / cw, 0, 0);
-		}
-	}
+	snapshot_all();
+	signatures(&tv.layout_sig, &tv.content_sig);
 	if (tv.hover_index >= (tv.hover == TV_DESK || tv.hover == TV_DESK_CLOSE ||
 			tv.hover == TV_DESK_LABEL ?
 			tv.desks->length : tv.windows->length)) {
@@ -628,10 +885,35 @@ static void rebuild_later(void) {
 	}
 }
 
+/* Only the copies of the windows again, in the places they have. */
+static void resnapshot(void) {
+	if (tv.thumbs) {
+		wlr_scene_node_destroy(&tv.thumbs->node);
+		for (int i = 0; i < tv.windows->length; i++) {
+			((struct tv_window *)tv.windows->items[i])->tree = NULL;
+		}
+		for (int i = 0; i < tv.desks->length; i++) {
+			((struct tv_desk *)tv.desks->items[i])->tree = NULL;
+		}
+	}
+	tv.thumbs = wlr_scene_tree_create(tv.tree);
+	snapshot_all();
+}
+
 static int handle_refresh(void *data) {
-	// keep the thumbnails live, but never under a dragged window
-	if (tv.active && !tv.press.pressed) {
-		rebuild();
+	// keep the thumbnails live, but never under a dragged window; only what
+	// changed: a still desktop costs nothing, a playing video its copies
+	if (tv.active && !tv.press.pressed && output_valid()) {
+		uint32_t layout, content;
+		signatures(&layout, &content);
+		if (layout != tv.layout_sig) {
+			rebuild();
+		} else if (content != tv.content_sig) {
+			resnapshot();
+			tv.content_sig = content;
+		}
+	} else if (tv.active && !tv.press.pressed) {
+		rebuild(); // closes the view for a screen that went
 	}
 	if (tv.active && tv.refresh) {
 		wl_event_source_timer_update(tv.refresh, REFRESH_MS);
@@ -958,7 +1240,7 @@ void tw_taskview_open(struct sway_seat *seat) {
 		return;
 	}
 	wlr_scene_node_set_position(&tv.tree->node, tv.output->lx, tv.output->ly);
-	tv.chrome = wlr_scene_buffer_create(tv.tree, NULL);
+	tv.chrome = wlr_scene_tree_create(tv.tree);
 	rebuild();
 	struct sway_container *focus = seat_get_focused_container(seat);
 	for (int i = 0; tv.windows && i < tv.windows->length; i++) {
@@ -986,6 +1268,11 @@ void tw_taskview_close(void) {
 	}
 	if (tv.idle) {
 		wl_event_source_remove(tv.idle);
+	}
+	free(tv.tiles); // their nodes go with the tree
+	tv.tiles = NULL;
+	if (tv.canvas) {
+		cairo_surface_destroy(tv.canvas); // what is still shown holds it
 	}
 	if (tv.tree) {
 		wlr_scene_node_destroy(&tv.tree->node);
@@ -1138,9 +1425,15 @@ void tw_taskview_motion(struct sway_seat *seat) {
 	if (target == tv.hover && index == tv.hover_index) {
 		return;
 	}
+	enum tv_target before = tv.hover;
+	int before_index = tv.hover_index;
 	tv.hover = target;
 	tv.hover_index = index;
-	render_chrome();
+	if (tv.press.dragging) {
+		render_chrome(); // the drop slot and the dragged one's place go along
+	} else {
+		render_hover_change(before, before_index);
+	}
 }
 
 static void drop(struct tv_window *w, int desk_index) {

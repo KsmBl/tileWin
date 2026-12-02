@@ -1388,6 +1388,15 @@ test(
 )
 
 test(
+	'taskview-chrome',
+	find_program('taskview_chrome.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [pointer_tool],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
 	'alttab-flip',
 	find_program('alttab_flip.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
