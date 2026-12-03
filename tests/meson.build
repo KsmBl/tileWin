@@ -619,6 +619,14 @@ test(
 )
 
 test(
+	'git-terminal-windows',
+	find_program('git_terminal_windows.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
 	'git-widget',
 	find_program('git_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

@@ -15,7 +15,8 @@
  * which shells set to where they are, whole ("/home/me/src") or shortened the
  * way fish does it ("~/s/project"): the shell whose directory the title names
  * wins, or the command it runs when the title names that; failing both, the
- * one no other window of the terminal claims.
+ * shell started in the same turn as the window (the third window made, the
+ * third shell started), or the one no other window of the terminal claims.
  *
  * The reading stays on the last repository it saw. Focusing a browser, an
  * editor or a terminal outside a repository leaves what was there on screen,
@@ -136,13 +137,33 @@ static char *cwd_of(pid_t pid) {
 struct candidate {
 	char *cwd;
 	char comm[32];
+	pid_t root; // the child of the window's process it runs under: its shell
 };
+
+/* When a process started, in clock ticks since boot (field 22 of its stat). */
+static unsigned long long start_of(pid_t pid) {
+	char path[64], line[1024];
+	snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+	if (!read_first_line(path, line, sizeof(line))) {
+		return 0;
+	}
+	char *after = strrchr(line, ')');
+	int field = 2;
+	for (char *save = NULL, *tok = after ? strtok_r(after + 1, " ", &save) : NULL; tok;
+			tok = strtok_r(NULL, " ", &save)) {
+		if (++field == 22) {
+			return strtoull(tok, NULL, 10);
+		}
+	}
+	return 0;
+}
 
 /*
  * Walks the children of pid, deepest first, for those holding a terminal: the
  * deepest foreground process of each branch, one per shell.
  */
-static void foreground_candidates(pid_t pid, int depth, struct candidate *out, int *count) {
+static void foreground_candidates(pid_t pid, pid_t root, int depth, struct candidate *out,
+		int *count) {
 	if (depth > 8) {
 		return;
 	}
@@ -157,13 +178,15 @@ static void foreground_candidates(pid_t pid, int depth, struct candidate *out, i
 			continue;
 		}
 		int before = *count;
-		foreground_candidates(child, depth + 1, out, count);
+		pid_t under = depth == 0 ? child : root;
+		foreground_candidates(child, under, depth + 1, out, count);
 		if (*count > before || !is_foreground(child)) {
 			continue; // something deeper holds this terminal
 		}
 		char *dir = cwd_of(child);
 		if (dir) {
 			out[*count].cwd = dir;
+			out[*count].root = under;
 			snprintf(path, sizeof(path), "/proc/%d/comm", (int)child);
 			if (!read_first_line(path, out[*count].comm, sizeof(out[*count].comm))) {
 				out[*count].comm[0] = '\0';
@@ -237,13 +260,73 @@ static int title_score(const char *title, struct candidate *c) {
 }
 
 /*
+ * The candidate of a window by the order things were made in: a terminal that
+ * runs all its windows from one process starts the shell of a window as it
+ * makes the window, so with as many windows as shells the second window made
+ * (by id) is the second shell started. -1 when the numbers differ (tabs, a
+ * window without a shell) or the shell has more than one directory at hand.
+ * Titles that name no directory need it: Claude Code titles its terminal after
+ * the conversation, and an idle shell beside it in the same directory claimed
+ * that one, so the widget showed another window's repository.
+ */
+static int by_creation(struct panel *panel, struct pwindow *win, struct candidate *cands,
+		int count) {
+	// the shells, oldest first
+	pid_t roots[CANDIDATES_MAX];
+	unsigned long long starts[CANDIDATES_MAX];
+	int shells = 0;
+	for (int i = 0; i < count; i++) {
+		bool known = false;
+		for (int k = 0; k < shells && !known; k++) {
+			known = roots[k] == cands[i].root;
+		}
+		if (known) {
+			continue;
+		}
+		unsigned long long start = start_of(cands[i].root);
+		int at = shells++;
+		while (at > 0 && starts[at - 1] > start) {
+			roots[at] = roots[at - 1];
+			starts[at] = starts[at - 1];
+			at--;
+		}
+		roots[at] = cands[i].root;
+		starts[at] = start;
+	}
+	// the windows of the process, and how many were made before this one
+	int windows = 0, before = 0;
+	for (int k = 0; k < panel->state.windows->length; k++) {
+		struct pwindow *other = panel->state.windows->items[k];
+		if (other->pid == win->pid) {
+			windows++;
+			before += other->id < win->id;
+		}
+	}
+	if (windows != shells) {
+		return -1;
+	}
+	int pick = -1;
+	for (int i = 0; i < count; i++) {
+		if (cands[i].root != roots[before]) {
+			continue;
+		}
+		if (pick >= 0 && strcmp(cands[i].cwd, cands[pick].cwd) != 0) {
+			return -1;
+		}
+		pick = i;
+	}
+	return pick;
+}
+
+/*
  * Where the focused window is working: the directory of the foreground process
- * of its terminal, told apart by the title when the terminal process has more.
+ * of its terminal, told apart by the title when the terminal process has more,
+ * else by the order the windows and their shells were made in.
  */
 static char *window_cwd(struct panel *panel, struct pwindow *win) {
 	struct candidate cands[CANDIDATES_MAX];
 	int count = 0;
-	foreground_candidates(win->pid, 0, cands, &count);
+	foreground_candidates(win->pid, 0, 0, cands, &count);
 	int pick = count == 1 ? 0 : -1;
 	if (count > 1) {
 		// the title names one of them
@@ -261,6 +344,9 @@ static char *window_cwd(struct panel *panel, struct pwindow *win) {
 		}
 		if (tie) {
 			pick = -1;
+		}
+		if (pick < 0) {
+			pick = by_creation(panel, win, cands, count);
 		}
 		if (pick < 0) {
 			// or it is the one that no other window of the same terminal claims
