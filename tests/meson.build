@@ -1634,6 +1634,14 @@ test(
 )
 
 test(
+	'updates-check',
+	find_program('updates_check.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'updates-widget',
 	find_program('updates_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

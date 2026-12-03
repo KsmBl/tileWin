@@ -30,6 +30,18 @@ struct proc {
 	bool cancelled;
 };
 
+/*
+ * In a child about to exec: SIGCHLD and SIGPIPE back to their defaults. The
+ * taskbar ignores both, and an ignored signal stays ignored across exec: a
+ * program that waits for its own children then gets no exit status for them
+ * (pacman's download step fails, so "tilewin-updates check" said it could not
+ * fetch the updates), and one writing into a closed pipe is not stopped.
+ */
+void proc_child_signals(void) {
+	signal(SIGCHLD, SIG_DFL);
+	signal(SIGPIPE, SIG_DFL);
+}
+
 static void proc_free(void *data) {
 	struct proc *proc = data;
 	if (proc->fd >= 0) {
@@ -141,8 +153,7 @@ struct proc *proc_run(struct panel *panel, const char *command, bool listen,
 		}
 		close(fds[0]);
 		close(fds[1]);
-		signal(SIGCHLD, SIG_DFL);
-		signal(SIGPIPE, SIG_DFL);
+		proc_child_signals();
 		execl("/bin/sh", "/bin/sh", "-c", command, (char *)NULL);
 		_exit(127);
 	}
@@ -180,8 +191,7 @@ void proc_spawn(const char *command) {
 			dup2(devnull, STDIN_FILENO);
 			dup2(devnull, STDOUT_FILENO);
 		}
-		signal(SIGCHLD, SIG_DFL);
-		signal(SIGPIPE, SIG_DFL);
+		proc_child_signals();
 		execl("/bin/sh", "/bin/sh", "-c", command, (char *)NULL);
 		_exit(127);
 	}

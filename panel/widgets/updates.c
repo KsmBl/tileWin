@@ -263,7 +263,7 @@ static void start_check(struct widget *w) {
 			dup2(null, STDERR_FILENO);
 			close(null);
 		}
-		signal(SIGPIPE, SIG_DFL);
+		proc_child_signals(); // see there: pacman fails with SIGCHLD ignored
 		execlp("tilewin-updates", "tilewin-updates", "check", quiet ? "--quiet" : NULL,
 			(char *)NULL);
 		_exit(127);
@@ -289,11 +289,14 @@ static void tick(void *data) {
 	time_t now = time(NULL);
 	int hours = atoi(widget_conf(w, "interval", "6"));
 	hours = hours < 1 ? 1 : hours > 168 ? 168 : hours;
-	// tests start the taskbar with a state of their own: no check of this computer
-	bool tests = getenv("TILEWIN_NO_APP_TWEAKS") != NULL;
+	// tests start the taskbar with a state of their own: no check of this computer,
+	// unless one asks for the first check that many seconds after the start
+	const char *first = getenv("TILEWIN_UPDATES_FIRST_CHECK_S");
+	bool tests = getenv("TILEWIN_NO_APP_TWEAKS") != NULL && !first;
+	long first_s = first ? atol(first) : FIRST_CHECK_S;
 	// a check that failed (the network away, a mirror down) is tried again soon
 	long every = v->state == UPDATES_ERROR ? (hours * 3600L < ERROR_RETRY_S ? hours * 3600L : ERROR_RETRY_S) : hours * 3600L;
-	if (!tests && !busy(v) && now - u->started >= FIRST_CHECK_S &&
+	if (!tests && !busy(v) && now - u->started >= first_s &&
 			(v->checked == 0 || now - v->checked >= every)) {
 		start_check(w);
 	}

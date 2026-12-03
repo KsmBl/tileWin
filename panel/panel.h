@@ -944,6 +944,7 @@ struct proc *proc_run(struct panel *panel, const char *command, bool listen,
 	proc_line_fn on_line, proc_done_fn on_done, void *data);
 void proc_cancel(struct proc *proc);
 void proc_spawn(const char *command);
+void proc_child_signals(void);
 
 /* apps.c */
 list_t *apps_get(void);         // struct tw_desktop_entry *, cached
