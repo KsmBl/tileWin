@@ -232,6 +232,7 @@ enum sway_input_idle_source {
 	IDLE_SOURCE_TABLET_PAD = 1 << 3,
 	IDLE_SOURCE_TABLET_TOOL = 1 << 4,
 	IDLE_SOURCE_SWITCH = 1 << 5,
+	IDLE_SOURCE_GAMEPAD = 1 << 6,
 };
 
 /**

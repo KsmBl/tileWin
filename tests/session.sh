@@ -32,6 +32,10 @@ export TILEWIN_WAYLAND_SOCKET
 # No test looks at accessibility.
 export GTK_A11Y=none NO_AT_BRIDGE=1
 
+# a game played on the computer meanwhile would keep every test's session
+# awake (game controllers count as activity): only the test's own controllers
+export TILEWIN_GAMEPAD_NAME=${TILEWIN_GAMEPAD_NAME:-tileWin test pad}
+
 # the guard of the ports would change the firewall of the computer (pkexec):
 # off, unless a test hands it a helper of its own (TILEWIN_PORTS_GUARD)
 if [ -z "${TILEWIN_PORTS_GUARD:-}" ]; then

@@ -280,7 +280,7 @@ if wlroots_features['xwayland']
 endif
 
 if wlroots_features['libinput_backend']
-	sway_sources += 'input/libinput.c'
+	sway_sources += ['input/libinput.c', 'input/gamepad.c']
 endif
 
 executable(

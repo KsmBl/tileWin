@@ -58,6 +58,7 @@
 #include "log.h"
 #include "sway/config.h"
 #include "sway/desktop/idle_inhibit_v1.h"
+#include "sway/input/gamepad.h"
 #include "sway/input/input-manager.h"
 #include "sway/output.h"
 #include "sway/server.h"
@@ -718,6 +719,9 @@ bool server_init(struct sway_server *server) {
 		return false;
 	}
 	input_manager_get_default_seat(); // create seat0
+#if WLR_HAS_LIBINPUT_BACKEND
+	gamepad_idle_init(); // game controllers count as activity
+#endif
 
 	return true;
 }
@@ -746,6 +750,9 @@ void server_fini(struct sway_server *server) {
 	wl_list_remove(&server->request_set_cursor_shape.link);
 	wl_list_remove(&server->new_foreign_toplevel_capture_request.link);
 	wl_list_remove(&server->workspace_manager_v1_commit.link);
+#if WLR_HAS_LIBINPUT_BACKEND
+	gamepad_idle_finish();
+#endif
 	input_manager_finish(server->input);
 
 	// TODO: free sway-specific resources

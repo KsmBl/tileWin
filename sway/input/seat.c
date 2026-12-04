@@ -558,7 +558,8 @@ struct sway_seat *seat_create(const char *seat_name) {
 		IDLE_SOURCE_TOUCH |
 		IDLE_SOURCE_TABLET_PAD |
 		IDLE_SOURCE_TABLET_TOOL |
-		IDLE_SOURCE_SWITCH;
+		IDLE_SOURCE_SWITCH |
+		IDLE_SOURCE_GAMEPAD;
 
 	// init the focus stack
 	wl_list_init(&seat->focus_stack);

@@ -17,6 +17,7 @@ static const struct {
 	{ "tablet_pad", IDLE_SOURCE_TABLET_PAD },
 	{ "tablet_tool", IDLE_SOURCE_TABLET_TOOL },
 	{ "switch", IDLE_SOURCE_SWITCH },
+	{ "gamepad", IDLE_SOURCE_GAMEPAD },
 };
 
 static uint32_t parse_sources(int argc, char **argv) {

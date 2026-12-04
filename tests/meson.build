@@ -627,6 +627,14 @@ test(
 )
 
 test(
+	'gamepad-idle',
+	find_program('gamepad_idle.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'git-widget',
 	find_program('git_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

@@ -278,7 +278,9 @@ correct seat.
 	Sets the set of input event sources which can prevent the seat from
 	becoming idle, as a space separated list of source names. Valid names are
 	"keyboard", "pointer", "touchpad", "touch", "tablet_pad", "tablet_tool",
-	and "switch". The default behavior is to prevent idle on any event.
+	"switch" and "gamepad" (a game controller: a pressed button or a stick
+	moved, read along beside the game). The default behavior is to prevent
+	idle on any event.
 
 *seat* <name> keyboard_grouping none|smart
 	Set how the keyboards in the seat are grouped together. Currently, there
