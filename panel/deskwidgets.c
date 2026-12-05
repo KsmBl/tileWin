@@ -1035,7 +1035,12 @@ void deskwidgets_load(struct panel *panel, struct panel_config *config) {
 		dw->panel = panel;
 		dw->widget = w;
 		dw->conf = entry;
-		dw->style = tw_widget_style_find(info, twconf_value(entry, "style"));
+		// no style given: the one the widget draws itself, if it has one (code widgets)
+		const char *style = twconf_value(entry, "style");
+		if (!style && info && strcmp(info->type, "code") == 0) {
+			style = tw_widget_desktop_style(info->type);
+		}
+		dw->style = tw_widget_style_find(info, style);
 		const char *size = twconf_value(entry, "size");
 		if (size && sscanf(size, "%dx%d", &dw->want_columns, &dw->want_rows) != 2) {
 			sway_log(SWAY_ERROR, "Desktop widget '%s': size is columns x rows, e.g. 3x2",

@@ -16,6 +16,7 @@ All configuration lives in `~/.config/tileWin/` and is plain text:
 | `taskbar.conf` | Taskbar layouts, widgets, menus and start menu |
 | `quickweb.conf` | The words of the keys of Quick web (the Quick web page) |
 | `popups.conf` | App popups: apps that come and go with a shortcut (the Popups page) |
+| `widgets/<name>.c` | Code widgets: widgets you write in C, compiled by the taskbar whenever they are saved ([custom-widgets.md](custom-widgets.md)) |
 | `current-theme` | Name of the active theme (managed by `tilewin-theme`) |
 | `themes/<name>/` | Your own themes |
 
@@ -177,6 +178,7 @@ The usage widgets (`cpu`, `memory`, `gpu`, `net`, `storage`, `power`) all take `
 | `separator` | `width` |
 | `spacer` | `width <px>\|expand` |
 | `custom:<name>` | `exec` + `interval`, or `exec_listen` for long-running scripts, `format "{}"`, `icon`; click for what the script said last in full, with a button that runs it again |
+| `code:<name>` | A code widget: `~/.config/tileWin/widgets/<name>.c`, written in C and compiled by the taskbar whenever it is saved; it draws itself on the taskbar and the desktop (style `own`, or `compact` for its taskbar look) and takes the options it reads itself. How to write one: [custom-widgets.md](custom-widgets.md) |
 
 **Custom scripts** print one line per update: plain text, or JSON such as `{"text": "...", "tooltip": "...", "icon": "..."}`.
 

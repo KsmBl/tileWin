@@ -93,6 +93,7 @@ executable(
 		'widgets/updates.c',
 		'widgets/ports.c',
 		'widgets/wifiradar.c',
+		'widgets/code.c',
 		'widgets/system.c',
 		'widgets/taskbar.c',
 		'widgets/tray.c',
@@ -101,9 +102,13 @@ executable(
 		wl_protos_src,
 		tilewin_version_h,
 	],
-	include_directories: [sway_inc, include_directories('.')],
+	include_directories: [sway_inc, include_directories('.'), include_directories('../widgets')],
 	c_args: ['-DTILEWIN_LIBEXECDIR="@0@"'.format(join_paths(prefix, get_option('libexecdir')))],
-	dependencies: panel_deps,
+	dependencies: panel_deps + [cc.find_library('dl', required: false)],
+	# what code widgets call (tilewin-widget.h) is seen by the shared objects they are built to
+	link_args: ['-Wl,--dynamic-list=@0@'.format(join_paths(meson.current_source_dir(),
+		'widget-api.list'))],
+	link_depends: 'widget-api.list',
 	link_with: [lib_sway_common, lib_sway_client],
 	install: true,
 )

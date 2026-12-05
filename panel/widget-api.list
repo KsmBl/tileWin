@@ -1,0 +1,13 @@
+/* What code widgets call: tilewin-widget.h; the rest of the taskbar stays its own. */
+{
+	tw_widget_redraw;
+	tw_widget_name;
+	tw_widget_on_desktop;
+	tw_widget_scale;
+	tw_widget_color;
+	tw_widget_set_source;
+	tw_widget_text;
+	tw_widget_text_width;
+	tw_widget_option;
+	tw_widget_command;
+};

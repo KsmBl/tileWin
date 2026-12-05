@@ -228,6 +228,12 @@ subdir('tests')
 install_data('NEWS.md', install_dir: tilewin_datadir)
 install_subdir('themes', install_dir: tilewin_datadir)
 install_subdir('config', install_dir: tilewin_datadir)
+# code widgets: the header they are built with, the examples and how to write
+# one, copied into ~/.config/tileWin/widgets when the settings make it
+install_data('widgets/tilewin-widget.h', 'widgets/moon.c', 'widgets/pomodoro.c',
+	'docs/custom-widgets.md',
+	rename: ['tilewin-widget.h', 'moon.c', 'pomodoro.c', 'README.md'],
+	install_dir: join_paths(tilewin_datadir, 'widgets'))
 
 scripts_conf = configuration_data()
 scripts_conf.set('datadir', tilewin_datadir)

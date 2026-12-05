@@ -7,7 +7,7 @@ tileWin is a Wayland compositor with two modes you can switch between at any tim
   - floating windows with themed title bars and minimize/maximize/close buttons
   - drag-to-edge snapping, Alt+Tab and Windows keyboard shortcuts
 
-It comes with **tilewin-panel**, a lightweight taskbar with widgets, custom script widgets, right-click menus and a start menu. There are fifteen built-in themes, from **Windows 1** to **Windows 11**, the **Atari ST**, the science-fiction **Starship Console**, **sway** and the experimental **modernCC**, built around a Command Center. They style window decorations, taskbar, start menu, menus and wallpaper, and switch live.
+It comes with **tilewin-panel**, a lightweight taskbar with widgets, custom script widgets, widgets of your own written in C ([docs/custom-widgets.md](docs/custom-widgets.md)) that it compiles whenever you save them, right-click menus and a start menu. There are fifteen built-in themes, from **Windows 1** to **Windows 11**, the **Atari ST**, the science-fiction **Starship Console**, **sway** and the experimental **modernCC**, built around a Command Center. They style window decorations, taskbar, start menu, menus and wallpaper, and switch live.
 
 tileWin is built on sway 1.12 and wlroots 0.20. The compositor and taskbar are written in C without GTK/Qt and use no CPU when idle; only the optional settings app uses GTK4 and runs only while it is open.
 

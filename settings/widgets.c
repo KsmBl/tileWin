@@ -246,6 +246,10 @@ char *widget_title(const char *name, const char **description) {
 		*description = NULL;
 	}
 	const struct tw_widget_info *info = tw_widget_find(type);
+	if (info && strcmp(type, "code") == 0) {
+		g_free(type);
+		return code_widget_title(name, description);
+	}
 	if (info && strcmp(type, "custom") == 0) {
 		title = g_strdup_printf("%s: %s", info->title, colon ? colon + 1 : name);
 	} else if (info) {

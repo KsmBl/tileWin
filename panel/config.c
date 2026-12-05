@@ -672,6 +672,7 @@ static const struct widget_impl *impls[] = {
 	&widget_ports,
 	&widget_updates,
 	&widget_wifiradar,
+	&widget_code,
 };
 
 const struct widget_impl *widget_impl_find(const char *type) {

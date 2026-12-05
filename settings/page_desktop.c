@@ -132,6 +132,16 @@ static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
 			g_ptr_array_add(candidates, g_strdup(name));
 		}
 	}
+	GPtrArray *code = code_widgets_list();
+	for (guint i = 0; i < code->len; i++) {
+		char *name = g_strconcat("code:", (char *)code->pdata[i], NULL);
+		if (!array_has(candidates, name)) {
+			g_ptr_array_add(candidates, name);
+		} else {
+			g_free(name);
+		}
+	}
+	g_ptr_array_unref(code);
 
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	for (guint i = 0; i < candidates->len; i++) {

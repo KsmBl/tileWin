@@ -431,6 +431,12 @@ static const struct tw_widget_option opts_custom[] = {
  * only bigger; the others are drawn for the desktop alone, in the colors of
  * the theme and its light or dark scheme.
  */
+/* A widget written in C (panel/widgets/code.c): it draws its card itself. */
+static const struct tw_widget_style styles_code[] = {
+	{ "compact", "Like on the taskbar", 0, 1 },
+	{ "own", "Drawn by the widget", 2, 2 },
+	{ 0 },
+};
 static const struct tw_widget_style styles_plain[] = {
 	{ "compact", "Like on the taskbar", 0, 1 },
 	{ "tile", "Tile with its name", 2, 2 },
@@ -572,6 +578,9 @@ const struct tw_widget_info tw_widgets[] = {
 	{ "spacer", "Spacer", "Empty space", TW_WIDGET_TASKBAR, opts_width, NULL },
 	{ "custom", "Script", "Shows the output of a command", STATUS | TW_WIDGET_UNLISTED,
 		opts_custom, styles_plain },
+	// code:<name>, one for each C file of ~/.config/tileWin/widgets; their options are their own
+	{ "code", "Code widget", "A widget written in C in the widgets folder",
+		STATUS | TW_WIDGET_UNLISTED, opts_none, styles_code },
 };
 
 const size_t tw_widget_count = sizeof(tw_widgets) / sizeof(tw_widgets[0]);
@@ -587,6 +596,7 @@ const char *tw_widget_desktop_style(const char *type) {
 		{ "ports", "list" },
 		{ "updates", "list" },
 		{ "wifiradar", "radar" },
+		{ "code", "own" },
 	};
 	for (size_t i = 0; type && i < sizeof(own) / sizeof(own[0]); i++) {
 		if (strcmp(own[i].type, type) == 0) {

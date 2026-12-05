@@ -1721,6 +1721,14 @@ test(
 )
 
 test(
+	'code-widget',
+	find_program('code_widget.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 240,
+)
+
+test(
 	'app-popup',
 	find_program('app_popup.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

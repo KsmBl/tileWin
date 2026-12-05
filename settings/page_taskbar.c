@@ -22,6 +22,7 @@ struct taskbar_page {
 	GtkWidget *sections[SECTION_COUNT];
 	GtkWidget *scripts;
 	GtkWidget *custom_entry, *custom_popover;
+	GtkWidget *code; // the group of the code widgets
 	GtkWidget *font_entry, *terminal_entry, *delay_spin;
 	GtkWidget *screens_dd, *screens_box, *screens_row; // which screens get a taskbar
 	GPtrArray *screen_checks; // GtkCheckButton *, the screen's name as "name"
@@ -249,6 +250,17 @@ static GPtrArray *known_widgets(struct taskbar_page *p) {
 			g_ptr_array_add(names, g_strdup(info->type));
 		}
 	}
+	// the code widgets of the folder
+	GPtrArray *code = code_widgets_list();
+	for (guint i = 0; i < code->len; i++) {
+		char *name = g_strconcat("code:", (char *)code->pdata[i], NULL);
+		if (!array_has(names, name)) {
+			g_ptr_array_add(names, name);
+		} else {
+			g_free(name);
+		}
+	}
+	g_ptr_array_unref(code);
 	return names;
 }
 
@@ -754,6 +766,7 @@ static void rebuild_all(struct taskbar_page *p) {
 	p->updating = false;
 	rebuild_sections(p);
 	rebuild_scripts(p);
+	code_widgets_refresh(p->code); // where each is placed
 	if (p->open_dialog) {
 		char *name = p->open_dialog;
 		p->open_dialog = NULL;
@@ -1020,6 +1033,8 @@ GtkWidget *taskbar_page_new(struct settings *s) {
 	p->screens_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
 	p->screens_row = ui_row(screens, "Screens with a taskbar", NULL, p->screens_box);
 	screens_refresh(p);
+	// last, so that what is above keeps its place
+	p->code = code_widgets_group(s, content);
 
 	s->taskbar_page = p;
 	rebuild_all(p);

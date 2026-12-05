@@ -320,6 +320,17 @@ void desktop_page_refresh(struct settings *s);
 char *widget_type_of(const char *name);
 /* "CPU usage", "Clock (analog)"; description may be NULL. */
 char *widget_title(const char *name, const char **description);
+/* codewidgets.c: widgets written in C in ~/.config/tileWin/widgets */
+char *code_widgets_dir(void);
+/* The folder, made the first time with the guide and the examples. */
+char *code_widgets_dir_made(void);
+/* The names of its C files, without .c, sorted. */
+GPtrArray *code_widgets_list(void);
+/* The title of code:<name> from its source's @title, and its @description. */
+char *code_widget_title(const char *widget, const char **description);
+/* The Code widgets group of the Taskbar page: the folder, the widgets and whether they compiled. */
+GtkWidget *code_widgets_group(struct settings *s, GtkWidget *content);
+void code_widgets_refresh(GtkWidget *group);
 /*
  * The Claude Code and Codex widget of older configs (claude, codex:2) are the
  * AI agent usage widget now, one for all accounts: in each layout of the

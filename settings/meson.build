@@ -47,6 +47,7 @@ tilewin_settings = executable(
 		'updates.c',
 		'welcome.c',
 		'widgets.c',
+		'codewidgets.c',
 		tilewin_version_h,
 	],
 	include_directories: [sway_inc, saver_inc],

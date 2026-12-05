@@ -438,6 +438,7 @@ int main(int argc, char **argv) {
 	portguard_init(&panel);
 	idlestart_init(&panel);
 	agent_resume_init(&panel);
+	code_widgets_init(&panel); // the widgets folder watched and compiled, also with none placed
 	welcome_new_user(&panel);
 
 	panel.inotify_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);

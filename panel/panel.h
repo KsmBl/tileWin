@@ -412,6 +412,9 @@ extern const struct widget_impl widget_kernel;
 extern const struct widget_impl widget_ports;
 extern const struct widget_impl widget_updates;
 extern const struct widget_impl widget_wifiradar;
+extern const struct widget_impl widget_code;
+/* widgets/code.c: widgets written in C in ~/.config/tileWin/widgets, compiled as they change */
+void code_widgets_init(struct panel *panel);
 
 /* ---------- panel ---------- */
 
