@@ -181,6 +181,7 @@ static const struct cmd_handler command_handlers[] = {
 	{ "kill", cmd_kill },
 	{ "launcher", cmd_launcher },
 	{ "layout", cmd_layout },
+	{ "lid", cmd_lid },
 	{ "magnify", cmd_magnify },
 	{ "mark", cmd_mark },
 	{ "max_render_time", cmd_max_render_time },

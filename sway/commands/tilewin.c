@@ -493,6 +493,23 @@ struct cmd_results *cmd_lid_action(int argc, char **argv) {
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }
 
+/*
+ * lid closed|open: what the lid switch says, said by hand: for a lid whose
+ * switch is broken or reports wrongly, and for the tests, which have none.
+ */
+struct cmd_results *cmd_lid(int argc, char **argv) {
+	struct cmd_results *error = NULL;
+	if ((error = checkarg(argc, "lid", EXPECTED_EQUAL_TO, 1))) {
+		return error;
+	}
+	bool closed = strcasecmp(argv[0], "closed") == 0;
+	if (!closed && strcasecmp(argv[0], "open") != 0) {
+		return cmd_results_new(CMD_INVALID, "Expected 'lid closed|open'");
+	}
+	tw_power_lid(closed);
+	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
 struct cmd_results *cmd_power_key_action(int argc, char **argv) {
 	struct cmd_results *error = NULL;
 	if ((error = checkarg(argc, "power_key_action", EXPECTED_EQUAL_TO, 1))) {

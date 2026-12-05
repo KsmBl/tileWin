@@ -39,11 +39,22 @@
  * a new DisplayPort screen) is tried again 1, 3 and 7 seconds after it came,
  * unless its config turns it off.
  *
+ * The event of the lid opening can be lost (firmware that reports the lid
+ * wrongly once a boot): the screens turned off for the lid, or the built-in
+ * one turned off while docked, would then stay off for good. While the lid
+ * did that, input (a key, the pointer, the power key) and waking from sleep
+ * read the lid as the firmware tells it now, /proc/acpi/button/lid/<x>/state,
+ * at most every 2 seconds: read open, the lid counts as opened, and the
+ * screens come on, locked. logind's LidClosed and the switch device would not
+ * do: they keep the last event too.
+ *
  * Input only records a timestamp; a single timer wakes up at the next
  * deadline and checks the time since the last input.
  */
 #define _DEFAULT_SOURCE // syscall()
+#include <dirent.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -89,6 +100,8 @@ static const char *const action_names[] = { "default", "nothing", "sleep", "hibe
 #define LIGHT_TRIES 3
 // how long the power key does nothing after waking up or after asking for a sleep
 #define POWER_KEY_REST_MS 5000
+// the lid read anew for input no more often than this while it keeps screens off
+#define LID_RECHECK_MS 2000
 
 static struct {
 	struct wl_event_source *timer;
@@ -103,6 +116,7 @@ static struct {
 	bool lid_closed;
 	char *lid_disabled_output; // internal screen turned off while docked
 	bool lid_screen_off;
+	struct timespec lid_checked; // when the lid was read anew last
 	int lid_inhibit_fd;
 	int saver_fd;      // pidfd of the running screen saver, -1 without one
 	pid_t saver_pid;   // and its process group
@@ -388,6 +402,8 @@ static int handle_timer(void *data) {
 	return 0;
 }
 
+static void lid_recheck(bool now);
+
 /* Undoes dimming, the screen saver and turning the screen off after input. */
 static void wake(void) {
 	bool locked_under = power.saver_locked;
@@ -408,6 +424,7 @@ static void wake(void) {
  * Windows, the key or click that ends the saver is not typed or clicked). */
 bool tw_power_activity(void) {
 	clock_gettime(CLOCK_MONOTONIC, &power.last_input);
+	lid_recheck(false);
 	if (power.saver_by_hand && power.saver_fd >= 0) {
 		long since = (power.last_input.tv_sec - power.saver_started.tv_sec) * 1000 +
 			(power.last_input.tv_nsec - power.saver_started.tv_nsec) / 1000000;
@@ -687,6 +704,63 @@ void tw_power_lid(bool closed) {
 	}
 }
 
+/*
+ * Whether the lid reads open now, as the firmware tells it on every read (the
+ * kernel asks ACPI's _LID). False where there is nothing to read, or a lid
+ * reads closed. TILEWIN_ACPI_LID is another directory for the tests.
+ */
+static bool lid_reads_open(void) {
+	const char *dir_name = getenv("TILEWIN_ACPI_LID");
+	DIR *dir = opendir(dir_name ? dir_name : "/proc/acpi/button/lid");
+	if (!dir) {
+		return false;
+	}
+	int open_ = 0, closed = 0;
+	struct dirent *entry;
+	while ((entry = readdir(dir))) {
+		if (entry->d_name[0] == '.') {
+			continue;
+		}
+		char *path = format_str("%s/%s/state", dir_name ? dir_name : "/proc/acpi/button/lid",
+			entry->d_name);
+		FILE *f = path ? fopen(path, "r") : NULL;
+		free(path);
+		char line[64] = "";
+		if (f) {
+			// "state:      open"
+			if (fgets(line, sizeof(line), f)) {
+				open_ += strstr(line, "open") != NULL;
+				closed += strstr(line, "closed") != NULL;
+			}
+			fclose(f);
+		}
+	}
+	closedir(dir);
+	return open_ > 0 && closed == 0;
+}
+
+/*
+ * While the lid keeps screens off, the lid as it is now: an opening whose event
+ * was lost counts all the same. now: without waiting LID_RECHECK_MS.
+ */
+static void lid_recheck(bool now) {
+	if (!power.lid_closed || (!power.lid_screen_off && !power.lid_disabled_output)) {
+		return;
+	}
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	long since = (t.tv_sec - power.lid_checked.tv_sec) * 1000 +
+		(t.tv_nsec - power.lid_checked.tv_nsec) / 1000000;
+	if (!now && power.lid_checked.tv_sec && since < LID_RECHECK_MS) {
+		return;
+	}
+	power.lid_checked = t;
+	if (lid_reads_open()) {
+		sway_log(SWAY_INFO, "The lid reads open, though no event said so: taken as opened");
+		tw_power_lid(false);
+	}
+}
+
 /* ---------- screens plugged in ---------- */
 
 static void disable_internal_for_lid(struct sway_output *internal) {
@@ -834,6 +908,7 @@ static int handle_prepare_for_sleep(sd_bus_message *msg, void *data, sd_bus_erro
 	}
 	power.sleeping = start;
 	if (!start) {
+		lid_recheck(true); // firmware often skips the lid's event across a sleep
 		clock_gettime(CLOCK_MONOTONIC, &power.key_rest);
 		// woke up, or the sleep was called off: hold logind back again for the next time
 		release_sleep_inhibitor();

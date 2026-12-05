@@ -635,6 +635,15 @@ test(
 )
 
 test(
+	'lid-lost-open',
+	find_program('lid_lost_open.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [keyboard_tool],
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'git-widget',
 	find_program('git_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
