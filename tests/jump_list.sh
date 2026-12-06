@@ -4,7 +4,8 @@
 # entry with actions and files in recently-used.xbel
 #  - the menu starts with the recent files, newest first, leaving out files
 #    that are gone, and a click opens the file with that app;
-#  - then the tasks (desktop actions), and a click runs the task.
+#  - then the tasks (desktop actions), and a click runs the task;
+#  - Force quit, its last item, kills the app even while it hangs.
 #
 # usage: jump_list.sh <build dir> <source dir>
 set -u
@@ -15,8 +16,9 @@ compositor=$build/sway/tilewin
 msg=$build/swaymsg/tilewinmsg
 panel=$build/panel/tilewin-panel
 pointer=$build/tests/pointer-tool
+keyboard=$build/tests/keyboard-tool
 
-for needed in "$compositor" "$msg" "$panel" "$pointer"; do
+for needed in "$compositor" "$msg" "$panel" "$pointer" "$keyboard"; do
 	if [ ! -x "$needed" ]; then
 		echo "$needed was not built: skipping"
 		exit 77
@@ -137,22 +139,47 @@ walk(json.load(sys.stdin))' | head -n 1)
 
 # the menu at 600,400 is too tall to open downwards and ends at the bottom of
 # the screen: Recent, plan.md, notes.txt, a line, Tasks, Preferences, New Tab,
-# ... (rows of 32 pixels from y 79; an item more below moves them all up)
+# ..., Close window, Force quit (rows of 32 pixels from y 47; an item more below moves them all up)
 pick() {
 	ipc panel window_menu "$id" 600 400 >/dev/null
 	sleep 1
 	"$pointer" 1280 720 move 650 "$1" wait 300 click 650 "$1" >/dev/null 2>&1
 	sleep 1
 }
-pick 127
+pick 95
 grep -q "docs/plan.md" "$work/opened.log" 2>/dev/null ||
 	fail "the first recent file is not the newest one, opened with the app"
-pick 159
+pick 127
 grep -q "docs/notes.txt" "$work/opened.log" 2>/dev/null ||
 	fail "the second recent file does not open"
 grep -q "gone.txt" "$work/opened.log" 2>/dev/null && fail "a file that is gone is listed"
-pick 234
+pick 202
 grep -q -- "--prefs" "$work/opened.log" 2>/dev/null || fail "the first task does not run"
+
+# Force quit: the terminal stopped, so it could not answer a close, is gone
+term=$(ipc -t get_tree | python3 -c '
+import json, sys
+def walk(n):
+	for c in n.get("nodes", []) + n.get("floating_nodes", []):
+		if c.get("id") == int(sys.argv[1]):
+			print(c["pid"])
+		walk(c)
+walk(json.load(sys.stdin))' "$id")
+if [ -z "$term" ]; then
+	fail "the terminal's process is not known"
+else
+	kill -STOP "$term"
+	ipc panel window_menu "$id" 600 400 >/dev/null
+	sleep 1
+	"$keyboard" key none up wait 200 key none return >/dev/null 2>&1 # Up from none: the last item
+	sleep 1
+	state=$(awk '{print $3}' "/proc/$term/stat" 2>/dev/null)
+	if [ -n "$state" ] && [ "$state" != Z ]; then
+		kill -KILL "$term"
+		fail "Force quit did not kill the hanging app (state $state)"
+	fi
+	ipc -t get_tree | grep -q "\"id\": $id," && fail "the window of the killed app stayed"
+fi
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
 if [ "$failures" -gt 0 ]; then

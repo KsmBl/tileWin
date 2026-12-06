@@ -1131,7 +1131,7 @@ test(
 	find_program('jump_list.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
 	env: saver_gui_env,
-	depends: [pointer_tool],
+	depends: [pointer_tool, keyboard_tool],
 	suite: 'gui',
 	timeout: 90,
 )

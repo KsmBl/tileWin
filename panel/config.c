@@ -136,6 +136,7 @@ char *menu_default_icon(const char *label, const char *command) {
 		{ "maximize", "window-maximize" },
 		{ "minimize", "window-minimize" },
 		{ "kill", "window-close" },
+		{ "end_task", "process-stop" },
 	};
 	for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
 		if (strncmp(command, commands[i].prefix, strlen(commands[i].prefix)) == 0) {

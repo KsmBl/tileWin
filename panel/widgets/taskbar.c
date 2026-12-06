@@ -606,6 +606,12 @@ list_t *taskbar_window_menu(struct panel *panel, struct pwindow *win) {
 	struct menu_item *close = menu_item_new("Close window", cmd);
 	close->bold = !entry;
 	list_add(items, close);
+	// for an app that does not close (hangs, or asks and asks): its process
+	// killed at once (SIGKILL, the compositor's end_task), whatever it does
+	snprintf(cmd, sizeof(cmd), "[con_id=%lld] end_task", (long long)win->id);
+	struct menu_item *force = menu_item_new("Force quit", cmd);
+	force->disabled = win->pid <= 1;
+	list_add(items, force);
 	menu_items_default_icons(items);
 	return items;
 }
