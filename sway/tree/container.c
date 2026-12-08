@@ -586,7 +586,8 @@ struct sway_container *container_obstructing_fullscreen_container(struct sway_co
 {
 	struct sway_workspace *workspace = container->pending.workspace;
 
-	if (workspace && workspace->fullscreen && !container_is_fullscreen_or_child(container)) {
+	if (workspace && workspace->fullscreen && !container_is_fullscreen_or_child(container) &&
+			!workspace->fullscreen->pending.tw_minimized) { // minimized (Win+D): hides nothing
 		if (container_is_transient_for(container, workspace->fullscreen)) {
 			return NULL;
 		}

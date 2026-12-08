@@ -736,8 +736,10 @@ static bool should_focus(struct sway_view *view) {
 		return true;
 	}
 
-	// View opened "under" fullscreen view should not be given focus.
-	if (root->fullscreen_global || !map_ws || map_ws->fullscreen) {
+	// View opened "under" fullscreen view should not be given focus; one
+	// minimized (Win+D over a video) hides nothing
+	if (root->fullscreen_global || !map_ws ||
+			(map_ws->fullscreen && !map_ws->fullscreen->pending.tw_minimized)) {
 		return false;
 	}
 

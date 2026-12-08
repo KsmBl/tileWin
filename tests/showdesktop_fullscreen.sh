@@ -1,7 +1,8 @@
 #!/bin/bash
 # Show desktop (Win+D) with a window full screen, as a video in a browser: it
 # goes away with the others and the desktop shows; Win+D again brings it back,
-# still full screen and on top. (The binding is that of windowmode.conf.) It used to be left out, so Win+D did nothing
+# still full screen and on top. A window opened while it is minimized shows
+# and has the focus. (The binding is that of windowmode.conf.) It used to be left out, so Win+D did nothing
 # while a video played full screen.
 #
 # usage: showdesktop_fullscreen.sh <build dir> <source dir>
@@ -113,6 +114,25 @@ case "$(state video)" in
 	true*) ;;
 	*) fail "Win+D did not minimize the full screen window: $(state video)" ;;
 esac
+
+# a window opened meanwhile shows and has the focus: the hidden one is in no way
+python3 -I "$source_dir/tests/color_window.py" other '#00ff00' > /dev/null 2>&1 &
+other=$!
+wait_until 10 sh -c "'$msg' -s '$sock' -t get_tree | grep -q '\"name\": \"other\"'" ||
+	fail "the other window never came up"
+ipc '[title="^other$"] move position 440 260' > /dev/null
+wait_until 5 sh -c "[ \"\$(grim -g '640,360 1x1' -t ppm - 2>/dev/null | tail -c 3 | od -An -tx1 | tr -d ' \n')\" = 00ff00 ]" ||
+	fail "a window opened while the full screen one was minimized did not show: $(middle)"
+ipc -t get_tree | grep -q '"focused": true, "name": "other"\|"name": "other".*"focused": true' ||
+	ipc -t get_tree | python3 -c '
+import json, sys
+def walk(n):
+    yield n
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        yield from walk(c)
+sys.exit(0 if any(c.get("focused") and c.get("name") == "other" for c in walk(json.load(sys.stdin))) else 1)' ||
+	fail "the window opened meanwhile did not get the focus"
+kill $other
 
 "$keyboard" key super d > /dev/null 2>&1
 wait_until 5 sh -c "[ \"\$(grim -g '640,360 1x1' -t ppm - 2>/dev/null | tail -c 3 | od -An -tx1 | tr -d ' \n')\" = ff0000 ]" ||

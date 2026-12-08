@@ -272,7 +272,7 @@ static bool output_can_tear(struct sway_output *output) {
 	if (!fullscreen_con) {
 		fullscreen_con = workspace->current.fullscreen;
 	}
-	if (fullscreen_con && fullscreen_con->view) {
+	if (fullscreen_con && fullscreen_con->view && !fullscreen_con->current.tw_minimized) {
 		return (output->allow_tearing && view_can_tear(fullscreen_con->view));
 	}
 
