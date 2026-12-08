@@ -594,6 +594,7 @@ bool server_init(struct sway_server *server) {
 		sway_log(SWAY_ERROR, "Failed to create XDG activation");
 		return false;
 	}
+	tw_activation_init(server->wl_display);
 	server->xdg_activation_v1_request_activate.notify =
 		xdg_activation_v1_handle_request_activate;
 	wl_signal_add(&server->xdg_activation_v1->events.request_activate,

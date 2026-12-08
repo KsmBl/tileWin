@@ -370,6 +370,7 @@ static void handle_pointer_button(struct wl_listener *listener, void *data) {
 
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		cursor->pressed_button_count++;
+		tw_activation_user_action();
 		tw_cancel_release_binding();
 		tw_pointer_cancel_tap(); // Ctrl+click is not a tap on Ctrl
 	} else {
@@ -530,6 +531,7 @@ static void touch_down_now(struct sway_cursor *cursor,
 	seat->touch_id = event->touch_id;
 	seat->touch_x = lx;
 	seat->touch_y = ly;
+	tw_activation_user_action();
 	seatop_touch_down(seat, event, lx, ly);
 }
 

@@ -455,6 +455,7 @@ static void handle_key_event(struct sway_keyboard *keyboard,
 
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		cursor_notify_key_press(seat->cursor);
+		tw_activation_user_action();
 		release_binding_cancelled = false;
 	}
 

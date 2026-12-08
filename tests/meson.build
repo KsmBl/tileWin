@@ -1098,6 +1098,16 @@ test(
 )
 
 test(
+	'activate-running',
+	find_program('activate_running.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	env: saver_gui_env,
+	depends: [keyboard_tool],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'menu-open-buttons',
 	find_program('menu_open_buttons.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

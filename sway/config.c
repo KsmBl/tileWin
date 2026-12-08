@@ -275,7 +275,7 @@ static void config_defaults(struct sway_config *config) {
 	if (!(config->font = strdup("monospace 10"))) goto cleanup;
 	config->font_description = pango_font_description_from_string(config->font);
 	config->urgent_timeout = 500;
-	config->focus_on_window_activation = FOWA_URGENT;
+	config->focus_on_window_activation = FOWA_FOCUS; // tileWin: as Windows, in both modes
 	config->popup_during_fullscreen = POPUP_SMART;
 	config->xwayland = XWAYLAND_MODE_LAZY;
 

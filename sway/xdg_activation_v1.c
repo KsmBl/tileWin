@@ -3,6 +3,7 @@
 #include "sway/desktop/launcher.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
+#include "sway/tilewin.h"
 
 void xdg_activation_v1_handle_request_activate(struct wl_listener *listener,
 		void *data) {
@@ -20,6 +21,11 @@ void xdg_activation_v1_handle_request_activate(struct wl_listener *listener,
 
 	struct launcher_ctx *ctx = event->token->data;
 	if (ctx == NULL) {
+		// tileWin: a token of no launch (made while no workspace had the focus):
+		// the focus all the same right after something the user did
+		if (xdg_surface->surface->mapped && tw_activation_expected()) {
+			view_request_activate(view, NULL);
+		}
 		return;
 	}
 
@@ -46,6 +52,12 @@ void xdg_activation_v1_handle_request_activate(struct wl_listener *listener,
 	// Otherwise, activate if passed from another focused client
 	if (ctx->token->seat && ctx->had_focused_surface) {
 		view_request_activate(view, ctx->token->seat->data);
+	} else if (tw_activation_expected()) {
+		// tileWin (wm/activation.c): an app opened while it runs already hands
+		// over to its running process, whose request comes without a focused
+		// client's token; right after the user did something it follows from
+		// that, so its window comes forward instead of only asking for attention
+		view_request_activate(view, ctx->token->seat ? ctx->token->seat->data : NULL);
 	} else {
 		// The token is valid, but cannot be used to activate a window
 		view_request_urgent(view);

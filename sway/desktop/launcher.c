@@ -14,6 +14,7 @@
 #include "sway/tree/workspace.h"
 #include "sway/tree/root.h"
 #include "log.h"
+#include "sway/tilewin.h"
 
 /**
  * Get the pid of a parent process given the pid of a child process.
@@ -222,6 +223,9 @@ struct launcher_ctx *launcher_ctx_create(struct wlr_xdg_activation_token_v1 *tok
 	ctx->node = node;
 	// Having surface set means that the focus check in wlroots has passed
 	ctx->had_focused_surface = token->surface != NULL;
+	if (ctx->had_focused_surface) {
+		tw_activation_user_action(); // the focused window starts something (a link)
+	}
 
 	ctx->node_destroy.notify = ctx_handle_node_destroy;
 	wl_signal_add(&ctx->node->events.destroy, &ctx->node_destroy);
@@ -280,6 +284,7 @@ struct launcher_ctx *launcher_ctx_create_internal(void) {
 		return NULL;
 	}
 	ctx->seat = seat;
+	tw_activation_user_action(); // a program started by tileWin
 	ctx->seat_destroy.notify = launch_ctx_handle_seat_destroy;
 	wl_signal_add(&seat->wlr_seat->events.destroy, &ctx->seat_destroy);
 

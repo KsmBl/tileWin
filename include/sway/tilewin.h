@@ -406,6 +406,15 @@ void tw_hung_arrange(struct sway_view *view);
 char *tw_hung_title(struct sway_view *view, const char *title);
 /* Kills the app of a window at once ("end_task"); false with a reason if it may not. */
 bool tw_end_task(struct sway_view *view, char **error);
+
+/* wm/activation.c: whether a window that asks to be activated gets the focus.
+ * The user just pressed something, or tileWin started a program: */
+void tw_activation_user_action(void);
+/* such was within the last seconds, so an activation now follows from it */
+bool tw_activation_expected(void);
+/* Also the requests to activate that wlroots refuses (a token of no recent input) */
+struct wl_display;
+void tw_activation_init(struct wl_display *display);
 void tw_hung_config_changed(void);
 
 /* pause.c: apps whose windows are all minimized stop after a while (SIGSTOP) */

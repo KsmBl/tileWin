@@ -31,6 +31,7 @@ sway_sources = files(
 	'wm/magnify.c',
 	'wm/manage.c',
 	'wm/mode.c',
+	'wm/activation.c',
 	'wm/pause.c',
 	'wm/peek.c',
 	'wm/appopup.c',
