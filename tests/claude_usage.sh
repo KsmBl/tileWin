@@ -195,7 +195,7 @@ echo '{ this is not json' > "$work/broken/settings.json"
 [ "$(cat "$work/broken/settings.json")" = '{ this is not json' ] || fail "a broken settings.json was changed"
 
 # ---- the widget draws the values, and again when they change
-sed -e 's/^\tright tray keyboard volume/\tright claude tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright claude tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
 cat > "$work/tilewin.conf" <<EOF
 wallpaper solid #204070

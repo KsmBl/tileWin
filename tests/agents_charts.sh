@@ -104,7 +104,7 @@ printf '{"rate_limits":{"five_hour":{"used_percentage":37,"resets_at":%d},"seven
 		"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" $((now + 4 * 3600)) $((now + 5 * 86400))
 } > "$codex/sessions/$day/rollout-test.jsonl"
 
-sed -e 's/^\tright tray keyboard volume/\tright agents tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright agents tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$conf"
 printf 'desktop_widgets {\n\tagents {\n\t\tstyle together\n\t\tsize 5x4\n\t}\n}\n' >> "$conf"
 cat > "$work/tilewin.conf" <<EOF

@@ -74,7 +74,7 @@ lockpid=$!
 status building ""
 building 30
 
-sed -e 's/^\tright tray keyboard volume/\tright kernel tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright kernel tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
 cat >> "$XDG_CONFIG_HOME/tileWin/taskbar.conf" <<EOF
 theme_layout no

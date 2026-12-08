@@ -86,7 +86,7 @@ printf '{"rate_limits":{"five_hour":{"used_percentage":37,"resets_at":%d},"seven
 		"$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" $((now + 3600)) $((now + 3 * 86400))
 } > "$codex/sessions/$day/rollout-test.jsonl"
 
-sed -e 's/^\tright tray keyboard volume/\tright agents tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright agents tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$conf"
 cat > "$work/tilewin.conf" <<EOF
 wallpaper solid #204070

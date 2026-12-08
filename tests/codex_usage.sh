@@ -63,7 +63,7 @@ limits() {
 printf '{"timestamp":"2026-01-01T00:00:00.000Z","type":"session_meta","payload":{}}\n' > "$log"
 limits 23 41 >> "$log"
 
-sed -e 's/^\tright tray keyboard volume/\tright codex tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright codex tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
 cat > "$work/tilewin.conf" <<EOF
 wallpaper solid #204070

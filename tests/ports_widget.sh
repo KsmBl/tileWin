@@ -48,7 +48,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-sed -e 's/^\tright tray keyboard volume/\tright ports tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright ports tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
 cat >> "$XDG_CONFIG_HOME/tileWin/taskbar.conf" <<EOT
 theme_layout no

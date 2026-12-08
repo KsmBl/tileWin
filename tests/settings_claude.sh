@@ -42,7 +42,7 @@ export GIO_USE_VFS=local CLAUDE_CONFIG_DIR=$work/claude CODEX_HOME=$work/no-code
 mkdir -p "$XDG_CONFIG_HOME/tileWin" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" \
 	"$work/claude"
 conf=$XDG_CONFIG_HOME/tileWin/taskbar.conf
-sed -e 's/^\tright tray keyboard volume/\tright claude codex:2 tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright claude codex:2 tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$conf"
 printf 'widget claude {\n\taccount ~/.claude\n}\nwidget codex:2 {\n\taccount ~/.codex\n}\n' >> "$conf"
 printf 'desktop_widgets {\n\tclaude {\n\t\tstyle list\n\t}\n\tcodex {\n\t\tstyle week\n\t}\n}\n' >> "$conf"
@@ -87,7 +87,7 @@ wait_still 15 screen
 click() { "$pointer" 1280 3000 click "$1" "$2" >/dev/null 2>&1; }
 shows() { sed -n '/^widget agents {/,/^}/p' "$conf" | sed -n 's/^[[:space:]]*show //p' | tr -d '"'; }
 
-grep -q '^	right agents tray keyboard volume' "$conf" ||
+grep -q '^	right agents tray keyboard status' "$conf" ||
 	fail "the claude and codex widget on the taskbar did not become one agents: $(grep -m1 '^	right' "$conf")"
 grep -qE '^widget (claude|codex)' "$conf" && fail "the widget blocks of claude and codex are still there"
 desk=$(sed -n '/^desktop_widgets {/,/^}/p' "$conf")

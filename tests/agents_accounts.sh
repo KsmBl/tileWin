@@ -120,7 +120,7 @@ with open(path, "w") as f:
         f.write(json.dumps({"at": now - ago, "data": {"quota": q, "pid": 0}}) + "\n")
 PY
 
-sed -e 's/^\tright tray keyboard volume/\tright agents tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright agents tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$conf"
 printf 'widget agents {\n\taccounts codex:%s antigravity\n\taccount_checks yes\n}\n' "$portable" >> "$conf"
 printf 'desktop_widgets {\n\tagents {\n\t\tstyle overlay\n\t\tsize 6x4\n\t}\n}\n' >> "$conf"

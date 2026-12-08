@@ -171,7 +171,7 @@ status_cmd2=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["
 
 # Configure agents widget with auto_resume enabled, 2s delay, "continue" command
 conf=$XDG_CONFIG_HOME/tileWin/taskbar.conf
-sed -e 's/^\tright tray keyboard volume/\tright agents tray keyboard volume/' \
+sed -e 's/^\tright tray keyboard /\tright agents tray keyboard /' \
 	"$source_dir/config/taskbar.conf" > "$conf"
 cat >> "$conf" <<EOF
 
