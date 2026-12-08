@@ -360,6 +360,10 @@ struct dialog_state {
 	GPtrArray *rules; // struct shown_rule
 	struct accounts_editor *accounts;
 	GtkWidget *colors; // the group the color options go to, folded at the end
+	GtkWidget *look_list; // the group of its look (the agents' dialog), or NULL
+	GtkWidget *window;
+	// the dialog it was opened over (an icon's settings over the status icons'), or NULL
+	struct dialog_state *under;
 };
 
 struct shown_rule {
@@ -367,7 +371,8 @@ struct shown_rule {
 	bool (*holds)(struct dialog_state *d);
 };
 
-static struct dialog_state *shown_dialog; // the dialog open (it is modal: one at a time)
+// the dialog open, the one on top: they are modal, one opened from another goes over it
+static struct dialog_state *shown_dialog;
 
 static void dialog_refresh(void) {
 	struct dialog_state *d = shown_dialog;
@@ -962,6 +967,9 @@ struct show_editor {
 	GPtrArray *order;   // item ids, all of them: the ticked ones first
 	GHashTable *ticked; // id -> id
 	GtkWidget *list;
+	// each item a widget of its own with its settings (the status icons): a button opens
+	// them, and the items are dragged by a handle as the widgets of the Taskbar page
+	bool item_settings;
 	bool updating;
 	guint rebuild_idle;
 };
@@ -1094,6 +1102,139 @@ static void on_show_down(GtkButton *button, gpointer data) {
 	show_move(data, g_object_get_data(G_OBJECT(button), "item"), 1);
 }
 
+/* ---- moving the ticked items by their handle, as the widgets of the Taskbar page ---- */
+
+static GdkContentProvider *on_show_drag_prepare(GtkDragSource *source, double x, double y,
+		gpointer data) {
+	GtkWidget *row = gtk_widget_get_ancestor(
+		gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source)), GTK_TYPE_LIST_BOX_ROW);
+	const char *id = row ? g_object_get_data(G_OBJECT(row), "item") : NULL;
+	return id ? gdk_content_provider_new_typed(G_TYPE_STRING, id) : NULL;
+}
+
+static void on_show_drag_begin(GtkDragSource *source, GdkDrag *drag, gpointer data) {
+	GtkWidget *row = gtk_widget_get_ancestor(
+		gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source)), GTK_TYPE_LIST_BOX_ROW);
+	if (row) {
+		// the whole row follows the pointer, a still picture of it
+		GdkPaintable *live = gtk_widget_paintable_new(row);
+		GdkPaintable *picture = gdk_paintable_get_current_image(live);
+		gtk_drag_source_set_icon(source, picture, 0, 0);
+		g_object_unref(picture);
+		g_object_unref(live);
+		gtk_widget_add_css_class(row, "tw-dragged");
+	}
+}
+
+static void on_show_drag_end(GtkDragSource *source, GdkDrag *drag, gboolean delete_data,
+		gpointer data) {
+	GtkWidget *row = gtk_widget_get_ancestor(
+		gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(source)), GTK_TYPE_LIST_BOX_ROW);
+	if (row) {
+		gtk_widget_remove_css_class(row, "tw-dragged");
+	}
+}
+
+/*
+ * Where among the ticked items a drop at y lands: in front of the row under the
+ * pointer, or behind it on its lower half; past them, after the last one. Also
+ * the row that marks the spot and whether the mark goes below it.
+ */
+static guint show_drop_position(struct show_editor *e, double y, GtkWidget **mark,
+		bool *below) {
+	guint ticked = g_hash_table_size(e->ticked);
+	GtkListBoxRow *row = gtk_list_box_get_row_at_y(GTK_LIST_BOX(e->list), (int)y);
+	int index = row && g_object_get_data(G_OBJECT(row), "item") ?
+		gtk_list_box_row_get_index(row) : -1;
+	*mark = NULL;
+	*below = false;
+	if (index >= 0 && (guint)index < ticked) {
+		graphene_rect_t bounds;
+		*mark = GTK_WIDGET(row);
+		if (gtk_widget_compute_bounds(GTK_WIDGET(row), e->list, &bounds) &&
+				y > bounds.origin.y + bounds.size.height / 2) {
+			*below = true;
+			return index + 1;
+		}
+		return index;
+	}
+	if (ticked > 0) {
+		*mark = GTK_WIDGET(gtk_list_box_get_row_at_index(GTK_LIST_BOX(e->list), ticked - 1));
+		*below = true;
+	}
+	return ticked;
+}
+
+static void show_clear_mark(struct show_editor *e) {
+	for (GtkWidget *row = gtk_widget_get_first_child(e->list); row;
+			row = gtk_widget_get_next_sibling(row)) {
+		gtk_widget_remove_css_class(row, "tw-drop-above");
+		gtk_widget_remove_css_class(row, "tw-drop-below");
+	}
+}
+
+static GdkDragAction on_show_drop_motion(GtkDropTarget *target, double x, double y,
+		gpointer data) {
+	struct show_editor *e = data;
+	GtkWidget *mark;
+	bool below;
+	show_drop_position(e, y, &mark, &below);
+	show_clear_mark(e);
+	if (mark) {
+		gtk_widget_add_css_class(mark, below ? "tw-drop-below" : "tw-drop-above");
+	}
+	return GDK_ACTION_MOVE;
+}
+
+static void on_show_drop_leave(GtkDropTarget *target, gpointer data) {
+	show_clear_mark(data);
+}
+
+static gboolean on_show_drop(GtkDropTarget *target, const GValue *value, double x, double y,
+		gpointer data) {
+	struct show_editor *e = data;
+	show_clear_mark(e);
+	const char *text = G_VALUE_HOLDS_STRING(value) ? g_value_get_string(value) : NULL;
+	const char *id = text ? show_find(e, text, NULL) : NULL;
+	if (!id || !g_hash_table_contains(e->ticked, id)) {
+		return FALSE;
+	}
+	GtkWidget *mark;
+	bool below;
+	guint before = show_drop_position(e, y, &mark, &below);
+	guint from = 0;
+	while (from < e->order->len && e->order->pdata[from] != id) {
+		from++;
+	}
+	if (from >= e->order->len) {
+		return FALSE;
+	}
+	guint to = before > from ? before - 1 : before;
+	if (to != from) {
+		g_ptr_array_remove_index(e->order, from);
+		g_ptr_array_insert(e->order, to, (gpointer)id);
+		show_write(e);
+	}
+	return TRUE;
+}
+
+static GtkWidget *show_grip(void) {
+	GtkWidget *grip = ui_grip("Drag to move it");
+	GtkDragSource *source = gtk_drag_source_new();
+	gtk_drag_source_set_actions(source, GDK_ACTION_MOVE);
+	g_signal_connect(source, "prepare", G_CALLBACK(on_show_drag_prepare), NULL);
+	g_signal_connect(source, "drag-begin", G_CALLBACK(on_show_drag_begin), NULL);
+	g_signal_connect(source, "drag-end", G_CALLBACK(on_show_drag_end), NULL);
+	gtk_widget_add_controller(grip, GTK_EVENT_CONTROLLER(source));
+	return grip;
+}
+
+static void on_item_settings(GtkButton *button, gpointer data) {
+	struct show_editor *e = data;
+	// the same settings as the widget's own on the taskbar: one place for both
+	widget_dialog_open(e->s, g_object_get_data(G_OBJECT(button), "item"), false);
+}
+
 static void show_rebuild(struct show_editor *e) {
 	e->updating = true;
 	remove_own_rows(e->list);
@@ -1109,13 +1250,34 @@ static void show_rebuild(struct show_editor *e) {
 		g_object_set_data(G_OBJECT(check), "item", (gpointer)id);
 		g_signal_connect(check, "toggled", G_CALLBACK(on_show_tick), e);
 		GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+		if (e->item_settings) {
+			// the handle of what is shown; the others only take its room
+			GtkWidget *grip = show_grip();
+			gtk_widget_set_opacity(grip, on ? 1 : 0);
+			gtk_widget_set_sensitive(grip, on);
+			gtk_box_append(GTK_BOX(box), grip);
+		}
 		gtk_box_append(GTK_BOX(box), check);
+		if (e->item_settings) {
+			GtkWidget *settings = gtk_button_new_from_icon_name("emblem-system-symbolic");
+			gtk_widget_add_css_class(settings, "flat");
+			gtk_widget_set_valign(settings, GTK_ALIGN_CENTER);
+			char *tip = g_strdup_printf("Settings of %s, the same as of the %s widget on its own",
+				title, id);
+			gtk_widget_set_tooltip_text(settings, tip);
+			g_free(tip);
+			g_object_set_data(G_OBJECT(settings), "item", (gpointer)id);
+			g_signal_connect(settings, "clicked", G_CALLBACK(on_item_settings), e);
+			gtk_box_append(GTK_BOX(box), settings);
+		}
 		// the arrows of what is shown; the others only take their room
 		gtk_box_append(GTK_BOX(box), order_arrow(true, on && i > 0, on, "item", (gpointer)id,
 			G_CALLBACK(on_show_up), e));
 		gtk_box_append(GTK_BOX(box), order_arrow(false, on && i + 1 < ticked, on, "item",
 			(gpointer)id, G_CALLBACK(on_show_down), e));
-		gtk_list_box_insert(GTK_LIST_BOX(e->list), own_row(box), (int)i);
+		GtkWidget *row = own_row(box);
+		g_object_set_data(G_OBJECT(row), "item", (gpointer)id);
+		gtk_list_box_insert(GTK_LIST_BOX(e->list), row, (int)i);
 	}
 	e->updating = false;
 }
@@ -1153,6 +1315,12 @@ static GtkWidget *show_editor_new(struct settings *s, GtkWidget *content, const 
 	GtkWidget *group = ui_group(content, title, hint);
 	e->list = group;
 	g_object_set_data_full(G_OBJECT(e->list), "editor", e, show_editor_free);
+	GtkDropTarget *target = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_MOVE);
+	g_signal_connect(target, "motion", G_CALLBACK(on_show_drop_motion), e);
+	g_signal_connect(target, "enter", G_CALLBACK(on_show_drop_motion), e);
+	g_signal_connect(target, "leave", G_CALLBACK(on_show_drop_leave), e);
+	g_signal_connect(target, "drop", G_CALLBACK(on_show_drop), e);
+	gtk_widget_add_controller(e->list, GTK_EVENT_CONTROLLER(target));
 	show_rebuild(e);
 	return group;
 }
@@ -1181,10 +1349,16 @@ static GtkWidget *status_editor_attach(struct settings *s, GtkWidget *content,
 		ids[i] = tw_status_items[i].id;
 		titles[i] = tw_status_items[i].title;
 	}
-	return show_editor_new(s, content, widget, false, ids, titles,
+	GtkWidget *group = show_editor_new(s, content, widget, false, ids, titles,
 		MIN(tw_status_item_count, G_N_ELEMENTS(ids)), TW_STATUS_SHOW, "Icons",
-		"Ticked ones are shown, in this order; the arrows move them. One with nothing to "
-		"show (no battery, no Bluetooth adapter) leaves no gap.");
+		"Ticked ones are shown, in this order: drag them by their handle. One with nothing "
+		"to show (no battery, no Bluetooth adapter) leaves no gap. The gear opens the "
+		"settings of an icon, which are those of its widget on its own too: change them "
+		"once for both.");
+	struct show_editor *e = g_object_get_data(G_OBJECT(group), "editor");
+	e->item_settings = true;
+	show_rebuild(e);
+	return group;
 }
 
 /* ---------- the accounts of the AI agent usage widget ---------- */
@@ -1813,10 +1987,8 @@ static bool group_any(GtkWidget *list) {
 	return false;
 }
 
-static GtkWidget *look_list; // (of the dialog open)
-
 static bool rule_look_any(struct dialog_state *d) {
-	return look_list && group_any(look_list);
+	return d->look_list && group_any(d->look_list);
 }
 
 /* An option of a list by its key. */
@@ -1850,10 +2022,10 @@ static void agents_dialog(struct dialog_state *d, GtkWidget *content, bool deskt
 		shown_when(d, group_box(items), rule_desk_items);
 	}
 	if (look) {
-		look_list = ui_group(content, desktop ? "Look on the desktop" : "Look on the taskbar",
-			NULL);
+		d->look_list = ui_group(content, desktop ? "Look on the desktop" :
+			"Look on the taskbar", NULL);
 		for (const struct tw_widget_option *opt = look; opt->key; opt++) {
-			shown_when(d, add_option_row(s, look_list, name, opt, desktop),
+			shown_when(d, add_option_row(s, d->look_list, name, opt, desktop),
 				look_rule(opt->key, desktop));
 		}
 	}
@@ -1883,8 +2055,8 @@ static void agents_dialog(struct dialog_state *d, GtkWidget *content, bool deskt
 		}
 	}
 	// (after its rows: hidden when the style shows none of them)
-	if (look_list) {
-		shown_when(d, group_box(look_list), rule_look_any);
+	if (d->look_list) {
+		shown_when(d, group_box(d->look_list), rule_look_any);
 	}
 }
 
@@ -1917,8 +2089,14 @@ static bool rule_colors_any(struct dialog_state *d) {
 static void dialog_gone(GtkWidget *window, gpointer data) {
 	struct dialog_state *d = data;
 	if (shown_dialog == d) {
-		shown_dialog = NULL;
-		look_list = NULL;
+		shown_dialog = d->under;
+	} else {
+		// gone from under another one (closed with the window it belongs to)
+		for (struct dialog_state *over = shown_dialog; over; over = over->under) {
+			if (over->under == d) {
+				over->under = d->under;
+			}
+		}
 	}
 	g_ptr_array_unref(d->rules);
 	g_free(d->widget);
@@ -1932,7 +2110,8 @@ void widget_dialog_open(struct settings *s, const char *name, bool desktop) {
 	char *type = widget_type_of(name);
 
 	GtkWidget *window = gtk_window_new();
-	gtk_window_set_transient_for(GTK_WINDOW(window), s->window);
+	gtk_window_set_transient_for(GTK_WINDOW(window), shown_dialog ?
+		GTK_WINDOW(shown_dialog->window) : s->window);
 	gtk_window_set_modal(GTK_WINDOW(window), TRUE);
 	gtk_window_set_destroy_with_parent(GTK_WINDOW(window), TRUE);
 	char *window_title = g_strdup_printf("%s settings", title);
@@ -1951,8 +2130,9 @@ void widget_dialog_open(struct settings *s, const char *name, bool desktop) {
 	d->widget = g_strdup(name);
 	d->type = g_strdup(type);
 	d->rules = g_ptr_array_new_with_free_func(g_free);
+	d->window = window;
+	d->under = shown_dialog;
 	shown_dialog = d;
-	look_list = NULL;
 	g_signal_connect(window, "destroy", G_CALLBACK(dialog_gone), d);
 	// (kept until the end, where it goes in its fold)
 	GtkWidget *colors_box = g_object_ref_sink(gtk_box_new(GTK_ORIENTATION_VERTICAL, 0));

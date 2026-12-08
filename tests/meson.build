@@ -1648,6 +1648,15 @@ test(
 )
 
 test(
+	'settings-status-icons',
+	find_program('settings_status_icons.sh'),
+	args: [meson.project_build_root()],
+	depends: [pointer_tool],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'status-widget',
 	find_program('status_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

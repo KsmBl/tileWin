@@ -161,6 +161,8 @@ GtkWidget *ui_group(GtkWidget *content, const char *title, const char *descripti
 GtkWidget *ui_row(GtkWidget *group, const char *title, const char *subtitle,
 		GtkWidget *control);
 GtkWidget *ui_row_box(GtkWidget *row);
+/* The handle a row is dragged by: two columns of three dots; the caller adds the drag. */
+GtkWidget *ui_grip(const char *tooltip);
 /* A row that says there is nothing here yet, and what to do about it. */
 GtkWidget *ui_empty_row(GtkWidget *group, const char *icon, const char *title,
 	const char *detail);
