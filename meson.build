@@ -1,7 +1,7 @@
 project(
 	'tilewin',
 	'c',
-	version: '1.13',
+	version: '1.14',
 	license: 'MIT',
 	meson_version: '>=1.3',
 	default_options: [

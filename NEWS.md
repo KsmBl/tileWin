@@ -5,6 +5,19 @@ the version that is installed, and the taskbar points to it once after an
 update. Each section starts with "## " and the version, each change is a line
 of its own starting with "- ", its name in **bold**.
 
+## 1.14
+
+- **Status icons widget:** network, Bluetooth, volume and battery (and brightness, if you like) in one widget. Its settings tick which icons it shows and move them in their order, and choose whether a click opens **one popup for all** (quick settings) or **a popup for each icon**. On the desktop it is a line for each icon or big icons in a row. The default taskbar and the themes use it.
+- **Windows 11 theme with its own taskbar:** Start, search and the windows in the middle, the status icons at the bottom right as one button that opens quick settings, with the clock, the notifications and Show desktop next to them.
+- **Quick settings in the look of the theme:** Win+A brings the Action Center tiles on Windows 10, the Settings charm on 8, the Mobility Center on Vista and 7, the task pane on XP, a dialog with check boxes and track bars on 95, a GEM dialog on the Atari and blocks of colour on the console.
+- **Code widgets:** widgets written in C, one file each in the widgets folder, compiled by the taskbar whenever the file is saved; they replace the script widgets. **Add widget** lists all widgets in alphabetical order under a search field.
+- **System updates page** in the settings: what there is with old and new versions, Install, Check now, automatic updates and Clean up (no password needed for it).
+- **Full screen apps:** Win+D over a full screen video shows the desktop and brings it back still full screen; the Start menu and the taskbar's popups opened over a full screen app bring the taskbar up with them.
+- **Taskbar:** **Force quit** in the right-click menu of a window, for an app that hangs; a lighter taskbar that asks the system for less.
+- **Screens and power:** turning screens on and off with several monitors, a screen plugged in comes on by itself (contributed by Hawkynt); the screen saver has its own frame rate and cores on battery; a game played with a controller counts as activity; an opened lid is noticed even when its event got lost.
+- **AI agent usage:** `type_text` and `type_key` type into a window without focusing it, so auto-resume works while the screen is locked (contributed by Hawkynt); Codex and Antigravity show their five-hour quota again.
+- **Fixes:** the close buttons of the desktops in the task view (Win+Tab) were hidden under their copies, as with the Windows 11 wallpaper; an app opened again gets the focus; the settings open at once on laptops with an NVIDIA card; the fingerprint reader keeps working while the screen stays locked for hours.
+
 ## 1.13
 
 - **System updates widget** for the taskbar and the desktop: how many updates pacman, apt or dnf has, checked every few hours with a notification of new ones; a click shows them with **Install updates**, **Check now** and **Clean up**. On the desktop a line for each update with its new version, and a bar while they are installed.
