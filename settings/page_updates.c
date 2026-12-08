@@ -471,7 +471,10 @@ GtkWidget *updates_page_new(struct settings *s) {
 
 	// the package cache
 	GtkWidget *cache = ui_group(content, "Package cache",
-		"Downloaded packages the package manager keeps, to install them again");
+		"Downloaded packages the package manager keeps. Clean up removes older versions and "
+		"packages no longer installed, without the password; the installed version of each "
+		"package and the one before it stay, to go back, so most of the cache is what is "
+		"installed now");
 	p->clean = gtk_button_new_with_label("Clean up");
 	g_signal_connect(p->clean, "clicked", G_CALLBACK(on_clean), p);
 	p->cache_row = ui_row(cache, "Size", "", p->clean);

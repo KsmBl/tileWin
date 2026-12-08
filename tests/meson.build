@@ -984,6 +984,13 @@ test(
 # the scripts of the updates widget, with stand-ins for the package manager:
 # nothing of this computer is asked or changed
 test(
+	'updates-rules',
+	find_program('updates_rules.sh'),
+	args: [meson.project_source_root() / 'updates' / 'org.tilewin.updates-auto.rules'],
+	suite: 'unit',
+)
+
+test(
 	'updates-tools',
 	find_program('updates_tools.sh'),
 	args: [tilewin_updates, tilewin_updates_root, tilewin_updates_auto],
