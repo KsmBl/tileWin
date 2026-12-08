@@ -119,6 +119,7 @@ char *menu_default_icon(const char *label, const char *command) {
 		const char *prefix;
 		const char *icon;
 	} commands[] = {
+		{ "panel desktop widget remove", "list-remove" },
 		{ "arrange cascade", "window-cascade" },
 		{ "arrange vertical", "window-stack" },
 		{ "arrange horizontal", "window-side-by-side" },

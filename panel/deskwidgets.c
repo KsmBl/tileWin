@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "confdoc.h"
 #include "draw.h"
 #include "log.h"
 #include "panel.h"
@@ -615,6 +616,9 @@ static void desk_menu(struct desk_surface *ds, double x, double y) {
 	free(settings);
 	list_add(items, menu_item_separator());
 	list_add(items, menu_item_new("Refresh", "panel desktop refresh"));
+	cmd = format_str("panel desktop widget remove %s", w->name);
+	list_add(items, menu_item_new("Remove widget", cmd));
+	free(cmd);
 	menu_items_default_icons(items);
 	menu_open(panel, items, true, anchor, NULL);
 }
@@ -964,8 +968,62 @@ void deskwidgets_widget_dirty(struct widget *w) {
 	}
 }
 
-/* "panel desktop widget reset <widget> <output>": back to where the config puts it. */
+/*
+ * Takes the widget off the desktop: its entry goes from desktop_widgets in
+ * taskbar.conf (the rest of the file, comments too, stays as it is) and the
+ * places it was dragged to are forgotten.
+ */
+static void remove_widget(struct panel *panel, const char *name) {
+	struct confdoc *doc = confdoc_open("taskbar.conf");
+	if (!doc) {
+		return;
+	}
+	if (doc->error) {
+		// not a file to write back: what does not parse would be lost
+		sway_log(SWAY_ERROR, "Not removing %s from the desktop: taskbar.conf: %s", name,
+			doc->error);
+		confdoc_free(doc);
+		return;
+	}
+	struct cstmt *block = confdoc_block(doc, "desktop_widgets", NULL, false);
+	struct cstmt *entry = block ? confdoc_child(block, name, NULL) : NULL;
+	if (!entry) {
+		confdoc_free(doc);
+		return;
+	}
+	confdoc_remove(doc, entry);
+	char *error = NULL;
+	if (!confdoc_save(doc, &error)) {
+		sway_log(SWAY_ERROR, "Not removing %s from the desktop: %s", name, error);
+		g_free(error);
+		confdoc_free(doc);
+		return;
+	}
+	confdoc_free(doc);
+	for (int i = 0; panel->config && panel->config->desk_widgets &&
+			i < panel->config->desk_widgets->length; i++) {
+		struct deskwidget *dw = panel->config->desk_widgets->items[i];
+		struct desk_surface *ds;
+		wl_list_for_each(ds, &dw->surfaces, link) {
+			if (strcmp(dw->widget->name, name) == 0) {
+				char *key = place_key(ds);
+				saved_forget(key);
+				free(key);
+			}
+		}
+	}
+	panel_request_reload(panel);
+}
+
+/*
+ * "panel desktop widget reset <widget> <output>": back to where the config puts it;
+ * "panel desktop widget remove <widget>": off the desktop.
+ */
 void deskwidgets_handle_command(struct panel *panel, int argc, char **argv) {
+	if (argc >= 2 && strcmp(argv[0], "remove") == 0) {
+		remove_widget(panel, argv[1]);
+		return;
+	}
 	if (argc < 3 || strcmp(argv[0], "reset") != 0 || !panel->config ||
 			!panel->config->desk_widgets) {
 		return;

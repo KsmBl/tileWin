@@ -203,7 +203,7 @@ desktop_widgets {
 | `output` | `main` (the main display, default), `all`, or a screen by name |
 | `background` | `yes` (default) or `no`: the card. Without it the widget is drawn in white with a shadow, like the icon labels |
 
-The size of the cells is `desktop_icon_width` and `desktop_icon_height`, so bigger cells make the widgets bigger too. Any option of the widget itself can be given here too and then only applies on the desktop. A widget can be on the desktop more than once under names of its own (`clock:digital`, `cpu:2`). A right click on a card without a menu of its own offers **Put back in its place** and the settings.
+The size of the cells is `desktop_icon_width` and `desktop_icon_height`, so bigger cells make the widgets bigger too. Any option of the widget itself can be given here too and then only applies on the desktop. A widget can be on the desktop more than once under names of its own (`clock:digital`, `cpu:2`). A right click on a card without a menu of its own offers **Put back in its place**, the settings and **Remove widget**, which takes its entry out of `desktop_widgets` (the rest of the file stays as it is).
 
 All styles and their sizes are listed with the widgets in `common/tw_widgets.c`; `panel/gadgets.c` draws them.
 

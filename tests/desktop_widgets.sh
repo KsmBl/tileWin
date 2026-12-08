@@ -9,7 +9,9 @@
 #  - a card dragged with a pointer of its own lands on whole cells and keeps
 #    them in the state file, while one dropped onto another card goes back;
 #  - clicking the disk space ring opens its flyout, and the taskbar survives;
-#  - a new place or style in the config wins over the old drag.
+#  - a new place or style in the config wins over the old drag;
+#  - Remove widget in a card's right-click menu takes it off the desktop and
+#    out of taskbar.conf, and nothing else.
 #
 # The grid is the default one: cells of 100 pixels and a margin of 10, so the
 # card of column c and row r starts at 14 + 100 c, 14 + 100 r, with 12 columns
@@ -189,6 +191,20 @@ echo "memory: $config_place pixels at its new place, $drag_place where it was dr
 	fail "the config did not win over the old drag"
 [ "$ring" -gt 300 ] && [ "$chart_left" -lt 50 ] ||
 	fail "the CPU widget did not take the two cells of its new style"
+
+# Remove widget, the last item of a card's right-click menu: the clock goes from
+# the desktop and from desktop_widgets, the other widgets and the comments stay
+point 114 114 rightclick 114 114
+sleep 1
+"$build/tests/keyboard-tool" key none up key none return >/dev/null 2>&1
+sleep 3
+gone=$(cell 1 0 1 2) # the icon of column 0 comes back up
+echo "the clock's cells after Remove widget: $gone pixels"
+[ "$gone" -lt 50 ] || fail "Remove widget left the clock on the desktop"
+grep -q "^	clock {" "$conf" && fail "Remove widget left the clock in taskbar.conf"
+grep -q "^	storage { style ring" "$conf" && grep -q "^# The status icons" "$conf" ||
+	fail "Remove widget changed more of taskbar.conf than the clock"
+[ "$(cell 3 2 2 2)" -gt 300 ] || fail "the disk space ring went with the clock"
 
 [ "$(panel_pid)" = "$started" ] || fail "the taskbar died and was started again"
 
