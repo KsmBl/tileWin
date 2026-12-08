@@ -1639,6 +1639,14 @@ test(
 )
 
 test(
+	'settings-gpu',
+	find_program('settings_gpu.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'settings-add-widget',
 	find_program('settings_add_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

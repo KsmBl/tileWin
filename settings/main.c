@@ -8,6 +8,8 @@
 #include "tw_paths.h"
 #include "tw_theme.h"
 
+static void on_window_up(GtkWidget *window, gpointer data);
+
 static const char css[] =
 	".tw-title { font-size: 1.8em; font-weight: 800; }\n"
 	".tw-heading { font-weight: bold; }\n"
@@ -712,6 +714,7 @@ static gboolean on_close_request(GtkWindow *window, gpointer data) {
 
 static void build_window(struct settings *s) {
 	GtkWidget *window = gtk_application_window_new(s->app);
+	g_signal_connect(window, "map", G_CALLBACK(on_window_up), NULL);
 	s->window = GTK_WINDOW(window);
 	gtk_window_set_title(s->window, "tileWin Settings");
 	gtk_window_set_default_size(s->window, 1000, 740);
@@ -893,6 +896,61 @@ static void build_window(struct settings *s) {
 			s->taskbar->error);
 	} else if (!tw_ipc_available()) {
 		settings_status(s, "tileWin is not running: changes are saved and apply on the next start");
+	}
+}
+
+/*
+ * GTK draws with Vulkan, and loading the Vulkan driver of an NVIDIA card wakes
+ * the card while it sleeps, as the second card of a laptop does most of the
+ * time: about two seconds before the first frame, and the card kept awake. With
+ * another card there, the one that drives the screens, the settings leave
+ * NVIDIA's driver out; with only NVIDIA, or Vulkan's drivers picked by hand
+ * (VK_LOADER_DRIVERS_SELECT and the like), nothing changes. It is set back once
+ * the window is up, so programs started from the settings load every driver.
+ */
+static bool spared_gpu;
+
+static void spare_gpu(void) {
+	const char *chosen[] = { "VK_LOADER_DRIVERS_SELECT", "VK_LOADER_DRIVERS_DISABLE",
+		"VK_DRIVER_FILES", "VK_ICD_FILENAMES", "GSK_RENDERER" };
+	for (size_t i = 0; i < G_N_ELEMENTS(chosen); i++) {
+		if (g_getenv(chosen[i])) {
+			return;
+		}
+	}
+	const char *root = g_getenv("TILEWIN_SYS_DRM");
+	root = root && *root ? root : "/sys/class/drm";
+	bool nvidia = false, other = false;
+	GDir *d = g_dir_open(root, 0, NULL);
+	const char *name;
+	while (d && (name = g_dir_read_name(d))) {
+		// card0, card1: not their connectors (card0-eDP-1)
+		if (!g_str_has_prefix(name, "card") || strchr(name, '-')) {
+			continue;
+		}
+		char *path = g_build_filename(root, name, "device", "vendor", NULL);
+		char *vendor = NULL;
+		if (g_file_get_contents(path, &vendor, NULL, NULL)) {
+			bool is_nvidia = g_ascii_strncasecmp(g_strstrip(vendor), "0x10de", 6) == 0;
+			nvidia = nvidia || is_nvidia;
+			other = other || !is_nvidia;
+		}
+		g_free(vendor);
+		g_free(path);
+	}
+	if (d) {
+		g_dir_close(d);
+	}
+	if (nvidia && other) {
+		g_setenv("VK_LOADER_DRIVERS_DISABLE", "*nvidia*", TRUE);
+		spared_gpu = true;
+	}
+}
+
+static void on_window_up(GtkWidget *window, gpointer data) {
+	if (spared_gpu) {
+		g_unsetenv("VK_LOADER_DRIVERS_DISABLE");
+		spared_gpu = false;
 	}
 }
 
@@ -1098,6 +1156,8 @@ int main(int argc, char **argv) {
 	}
 	s->windowmode = confdoc_open("windowmode.conf");
 	s->tilemode = confdoc_open("tilemode.conf");
+
+	spare_gpu();
 
 	// every start is a window of its own: the others pick up what it saves
 	// (on_config_dir_changed), as they do any change made on disk
