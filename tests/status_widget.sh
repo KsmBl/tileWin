@@ -190,6 +190,25 @@ each=$(opened each)
 [ "$one" != "$each" ] ||
 	fail "popup one and popup each opened the same popup ($one px wide)"
 
+# ---- Windows 11 brings the status icons at the bottom right: a layout of the
+# user's own with the icons one by one adds none of them a second time
+user() { # <right section>
+	_loads=$(loads)
+	printf 'layout window {\n\tposition bottom\n\tright %s\n}\n' "$1" \
+		> "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
+	ipc panel reload >/dev/null
+	wait_until 10 more_loads "$_loads" || fail "the taskbar did not load its config again"
+	wait_still 10 screen
+}
+ipc mode window >/dev/null 2>&1
+ipc theme win11 >/dev/null 2>&1
+user "clock"
+grim -g "700,672 440x48" -t ppm "$work/w11.ppm"
+user "volume network battery clock"
+grim -g "700,672 440x48" -t ppm "$work/w11-own.ppm"
+cmp -s "$work/w11.ppm" "$work/w11-own.ppm" ||
+	fail "Windows 11: the volume, network and battery of the user's layout show twice"
+
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
 if [ "$failures" -gt 0 ]; then
 	echo "$failures check(s) failed"

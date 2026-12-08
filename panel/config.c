@@ -458,6 +458,34 @@ static const char *layout_name(const char *name) {
 	return tw_widget_replaced_by_agents(name) ? "agents" : name;
 }
 
+static bool status_icon_name(const char *name) {
+	for (size_t i = 0; i < tw_status_item_count; i++) {
+		if (strcmp(tw_status_items[i].id, name) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+ * Whether the layout shows these icons already another way: the status icons
+ * hold the network, volume and battery icons of an older layout, and a theme
+ * with icons of its own has no room for the status icons as well.
+ */
+static bool same_icons(struct layout_config *layout, const char *name) {
+	if (status_icon_name(name)) {
+		return layout_has(layout, "status");
+	}
+	if (strcmp(name, "status") == 0) {
+		for (size_t i = 0; i < tw_status_item_count; i++) {
+			if (layout_has(layout, tw_status_items[i].id)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 /*
  * A theme's layout brings its shape (where the taskbar is, the start button,
  * the search box or none), but the widgets the user put on the taskbar stay:
@@ -473,7 +501,8 @@ static void keep_user_widgets(struct panel *panel, struct panel_config *config,
 		for (int i = 0; node && i < node->argc; i++) {
 			const char *name = layout_name(node->argv[i]);
 			const struct tw_widget_info *info = tw_widget_find(name);
-			if (!info || !(info->flags & TW_WIDGET_STATUS) || layout_has(layout, name)) {
+			if (!info || !(info->flags & TW_WIDGET_STATUS) || layout_has(layout, name) ||
+					same_icons(layout, name)) {
 				continue;
 			}
 			list_t *target = NULL;
@@ -807,7 +836,9 @@ void widget_destroy(struct widget *w) {
 static const char *widget_conf_own(struct widget *w, const char *key, const char *fallback);
 
 static bool theme_widget_key(const char *key) {
-	return strncmp(key, "format", 6) == 0 || strcmp(key, "icons") == 0;
+	// and which status icons, in what order, and their popup: status { show ...; popup one }
+	return strncmp(key, "format", 6) == 0 || strcmp(key, "icons") == 0 ||
+		strcmp(key, "show") == 0 || strcmp(key, "popup") == 0;
 }
 
 char *widget_settings_command(struct widget *w) {

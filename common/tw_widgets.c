@@ -518,9 +518,9 @@ static const struct tw_widget_option opts_status[] = {
 	{ 0 },
 };
 static const struct tw_widget_style styles_status[] = {
+	{ "compact", "Like on the taskbar", 0, 1 },
 	{ "list", "A line for each", 3, 2 },
 	{ "row", "Big icons in a row", 3, 1 },
-	{ "compact", "Like on the taskbar", 0, 1 },
 	{ 0 },
 };
 
@@ -605,6 +605,7 @@ const char *tw_widget_desktop_style(const char *type) {
 		{ "claude", "list" },
 		{ "codex", "list" },
 		{ "agents", "list" },
+		{ "status", "list" },
 		{ "kernel", "card" },
 		{ "ports", "list" },
 		{ "updates", "list" },

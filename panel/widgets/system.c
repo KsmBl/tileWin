@@ -2273,9 +2273,26 @@ static int status_measure(struct widget *w, struct render_ctx *ctx) {
 	return width;
 }
 
+/* Whether a click on any icon opens quick settings for all of them. */
+static bool status_one_popup(struct widget *w) {
+	const char *popup = widget_conf(w, "popup", "theme");
+	return strcmp(popup, "one") == 0 || (strcmp(popup, "each") != 0 &&
+		tw_theme_bool(w->panel->theme, "panel.quick_settings", false));
+}
+
 static void status_render(struct widget *w, struct render_ctx *ctx, struct pbox b) {
 	struct status_data *d = w->data;
 	int x = b.x;
+	// one popup for all: they light up together as one button, as on Windows 11
+	bool together = status_one_popup(w) && ctx->style != PSV_CLASSIC &&
+		ctx->style != PSV_LUNA;
+	bool pointer_inside = ctx->pointer_inside;
+	if (together) {
+		int width = status_measure(w, ctx);
+		struct pbox all = { b.x, b.y, width < b.width ? width : b.width, b.height };
+		render_item_bg(ctx, all, false, render_hover(ctx, all), render_pressed(ctx, all));
+		ctx->pointer_inside = false; // none of them lights up on its own
+	}
 	for (int i = 0; i < d->icons->length; i++) {
 		struct widget *icon = d->icons->items[i];
 		int width = icon->impl->measure ? icon->impl->measure(icon, ctx) : 0;
@@ -2288,6 +2305,7 @@ static void status_render(struct widget *w, struct render_ctx *ctx, struct pbox 
 		icon->impl->render(icon, ctx, (struct pbox){ x, b.y, width, b.height });
 		x += width;
 	}
+	ctx->pointer_inside = pointer_inside;
 }
 
 static void status_set_active(struct widget *w, bool active) {
