@@ -455,7 +455,7 @@ static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 	r->section = section;
 	g_signal_connect_data(code, "clicked", G_CALLBACK(on_new_code_widget), r,
 		add_request_free, 0);
-	GtkWidget *menu = add_menu_new(entries, code);
+	GtkWidget *menu = add_menu_new(p->s, entries, code);
 	g_ptr_array_unref(entries);
 	return menu;
 }

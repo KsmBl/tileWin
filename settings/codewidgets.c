@@ -312,11 +312,15 @@ struct code_group {
 	guint later;
 };
 
+void code_widgets_open_folder(struct settings *s) {
+	char *dir = code_widgets_dir_made();
+	open_path(s, dir);
+	g_free(dir);
+}
+
 static void on_open_folder(GtkButton *button, gpointer data) {
 	struct code_group *g = data;
-	char *dir = code_widgets_dir_made();
-	open_path(g->s, dir);
-	g_free(dir);
+	code_widgets_open_folder(g->s);
 }
 
 static void on_open_guide(GtkButton *button, gpointer data) {

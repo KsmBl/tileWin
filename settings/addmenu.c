@@ -2,7 +2,7 @@
  * The popover of Add widget, on the Taskbar and the Desktop page: a search
  * field over the widgets, sorted by their titles, and at the end New code
  * widget, which writes a widget of one's own in C to start from (codewidgets.c),
- * named after what was typed in the search field.
+ * named after what was typed in the search field, and Open widgets folder.
  *
  * The field has the focus when the popover opens and starts empty; it finds
  * widgets by every word typed, in their titles and descriptions; Enter adds the
@@ -15,6 +15,7 @@
 #define TEXT_KEY "add-menu-text"
 
 struct add_menu {
+	struct settings *s;
 	GtkWidget *search, *box, *none, *code;
 	GPtrArray *entries; // GtkWidget *: the buttons of the widgets, sorted
 };
@@ -108,8 +109,18 @@ static void on_show(GtkWidget *popover, gpointer data) {
 	gtk_widget_grab_focus(m->search);
 }
 
-GtkWidget *add_menu_new(GPtrArray *entries, GtkWidget *code) {
+static void on_open_folder(GtkButton *button, gpointer data) {
+	struct add_menu *m = data;
+	GtkWidget *popover = gtk_widget_get_ancestor(GTK_WIDGET(button), GTK_TYPE_POPOVER);
+	if (popover) {
+		gtk_popover_popdown(GTK_POPOVER(popover));
+	}
+	code_widgets_open_folder(m->s);
+}
+
+GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code) {
 	struct add_menu *m = g_new0(struct add_menu, 1);
+	m->s = s;
 	m->entries = g_ptr_array_ref(entries);
 	m->code = code;
 	g_ptr_array_sort(m->entries, by_title);
@@ -144,6 +155,10 @@ GtkWidget *add_menu_new(GPtrArray *entries, GtkWidget *code) {
 	gtk_box_append(GTK_BOX(outer), scroll);
 	gtk_box_append(GTK_BOX(outer), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
 	gtk_box_append(GTK_BOX(outer), code);
+	GtkWidget *folder = add_menu_entry("Open widgets folder",
+		"The code widgets in ~/.config/tileWin/widgets, with the guide and two examples");
+	g_signal_connect(folder, "clicked", G_CALLBACK(on_open_folder), m);
+	gtk_box_append(GTK_BOX(outer), folder);
 
 	GtkWidget *popover = gtk_popover_new();
 	gtk_popover_set_child(GTK_POPOVER(popover), outer);

@@ -14,7 +14,8 @@ The quickest start is **New code widget…** at the end of **Add widget** (in a
 section of the taskbar, or on the **Desktop** page): type a name in its search
 field first, and it writes a widget of that title to start from (it shows its
 title and counts clicks), opens it in your editor and places it there. Each
-save builds it again.
+save builds it again. **Open widgets folder**, just under it, opens the folder in
+your file manager.
 
 The **Taskbar** page of the settings also has a **Code widgets** section, at its end:
 **Open folder** makes the folder the first time (with this guide and two

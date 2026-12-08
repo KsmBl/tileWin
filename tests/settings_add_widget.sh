@@ -4,7 +4,8 @@
 # them by the words typed; Enter adds the first one found. With nothing found
 # Enter makes a code widget named after what was typed instead: its file is
 # written from the template (with that title) into ~/.config/tileWin/widgets,
-# opened in the editor and placed on the desktop; the template compiles.
+# opened in the editor and placed on the desktop; the template compiles. Open
+# widgets folder, at the end of the menu, opens the folder.
 #
 # usage: settings_add_widget.sh <build dir> <source dir>
 set -u
@@ -126,6 +127,16 @@ cflags=$(pkg-config --cflags cairo)
 # shellcheck disable=SC2086
 cc -std=gnu17 -fsyntax-only -Wall -Werror -I"$source_dir/widgets" $cflags "$file" 2> "$work/cc" ||
 	fail "the template does not compile: $(head -n 3 "$work/cc")"
+
+# Open widgets folder, at the end of the menu
+wait_still 10 screen
+: > "$work/opened"
+ADD_Y=734 # under the rows of Disk space and the new widget
+open_menu
+[ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/folder.png"
+click 920 1322 # Open widgets folder
+wait_until 5 sh -c "grep -qx '$XDG_CONFIG_HOME/tileWin/widgets' '$work/opened'" ||
+	fail "Open widgets folder did not open the folder: $(cat "$work/opened")"
 
 pgrep -f "$settings" >/dev/null || fail "the settings are no longer running"
 [ "$failures" -eq 0 ] && echo "all checks passed" || echo "$failures check(s) failed"

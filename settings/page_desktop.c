@@ -182,7 +182,7 @@ static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
 	GtkWidget *new_code = add_menu_code_entry();
 	g_signal_connect_data(new_code, "clicked", G_CALLBACK(on_new_code_widget),
 		name_action_new(p, ""), name_action_free, 0);
-	GtkWidget *menu = add_menu_new(entries, new_code);
+	GtkWidget *menu = add_menu_new(p->s, entries, new_code);
 	g_ptr_array_unref(entries);
 	return menu;
 }

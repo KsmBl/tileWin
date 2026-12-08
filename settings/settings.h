@@ -333,12 +333,14 @@ GtkWidget *code_widgets_group(struct settings *s, GtkWidget *content);
 void code_widgets_refresh(GtkWidget *group);
 /* A new code widget from a template, titled title, opened in the editor: its name, or NULL */
 char *code_widget_create(struct settings *s, const char *title);
+/* The folder of the code widgets in the file manager, made with the examples first. */
+void code_widgets_open_folder(struct settings *s);
 
 /* addmenu.c: the popover of Add widget, with a search field and New code widget */
 GtkWidget *add_menu_entry(const char *title, const char *description);
 GtkWidget *add_menu_code_entry(void);
 /* The Add widget button; entries (GtkWidget * of add_menu_entry) are sorted by title. */
-GtkWidget *add_menu_new(GPtrArray *entries, GtkWidget *code);
+GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code);
 /* What was typed in the search field of the popover inside is in, trimmed. */
 char *add_menu_query(GtkWidget *inside);
 /*
