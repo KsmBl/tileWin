@@ -57,6 +57,7 @@ COMPOSITOR_COMMANDS_WITHOUT_A_CONTROL = {
     "client.urgent": "sway: window colors, the theme decides them",
     "default_border": "sway: tile mode borders, the theme decides them",
     "default_floating_border": "sway: tile mode borders, the theme decides them",
+    "exec": "sway: runs a command once when the session starts, written by hand",
     "exec_always": "sway: autostart, run again on every reload",
     "floating_maximum_size": "sway: tile mode",
     "floating_minimum_size": "sway: tile mode",

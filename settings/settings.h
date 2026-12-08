@@ -309,8 +309,6 @@ bool taskbar_has_widget(struct settings *s, const char *name);
 /* Puts a widget at the start of the notification area, or takes it off the taskbar. */
 void taskbar_set_widget(struct settings *s, const char *name, bool on);
 void taskbar_page_refresh(struct settings *s);
-/* Deletes a script widget, from the layouts and the desktop too. */
-void taskbar_delete_script(struct settings *s, const char *name);
 GtkWidget *screensaver_page_new(struct settings *s);
 void screensaver_page_refresh(struct settings *s);
 GtkWidget *desktop_page_new(struct settings *s);
@@ -331,18 +329,17 @@ char *code_widget_title(const char *widget, const char **description);
 /* The Code widgets group of the Taskbar page: the folder, the widgets and whether they compiled. */
 GtkWidget *code_widgets_group(struct settings *s, GtkWidget *content);
 void code_widgets_refresh(GtkWidget *group);
-/* A new code widget from a template, titled title, opened in the editor: its name, or NULL */
-char *code_widget_create(struct settings *s, const char *title);
 /* The folder of the code widgets in the file manager, made with the examples first. */
 void code_widgets_open_folder(struct settings *s);
 
-/* addmenu.c: the popover of Add widget, with a search field and New code widget */
+/* addmenu.c: the popover of Add widget, with a search field and Open widgets folder */
 GtkWidget *add_menu_entry(const char *title, const char *description);
-GtkWidget *add_menu_code_entry(void);
-/* The Add widget button; entries (GtkWidget * of add_menu_entry) are sorted by title. */
-GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code);
-/* What was typed in the search field of the popover inside is in, trimmed. */
-char *add_menu_query(GtkWidget *inside);
+/* The entry of a widget by its name: its title, its description; custom widgets marked. */
+GtkWidget *add_menu_widget_entry(const char *name);
+/* The Add widget button; build makes its entries (GtkWidget * of add_menu_entry) each
+ * time it opens, which are sorted by title; free_data frees data with the button. */
+GtkWidget *add_menu_new(struct settings *s, GPtrArray *(*build)(gpointer data), gpointer data,
+	GDestroyNotify free_data);
 /*
  * The Claude Code and Codex widget of older configs (claude, codex:2) are the
  * AI agent usage widget now, one for all accounts: in each layout of the

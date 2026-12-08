@@ -103,7 +103,7 @@ char *code_widget_title(const char *widget, const char **description) {
 	if (description) {
 		char *key = g_strdup(file_name);
 		g_hash_table_replace(descriptions, key, about ? about :
-			g_strdup_printf("Code widget: widgets/%s", file));
+			g_strdup_printf("widgets/%s", file));
 		about = NULL;
 		*description = g_hash_table_lookup(descriptions, file_name);
 	}
@@ -189,119 +189,6 @@ static void open_path(struct settings *s, const char *path) {
 		g_error_free(error);
 	}
 	g_free(uri);
-}
-
-/* A new widget to start from: it shows its title and counts the clicks on it. */
-static const char template_text[] =
-	"/*\n"
-	" * %s: a code widget of tileWin. Save this file and the taskbar builds it\n"
-	" * again; README.md in this folder says what a widget can do.\n"
-	" *\n"
-	" * @title %s\n"
-	" * @description My own widget\n"
-	" */\n"
-	"#include <stdio.h>\n"
-	"#include <stdlib.h>\n"
-	"#include <tilewin-widget.h>\n"
-	"\n"
-	"struct state {\n"
-	"\tint clicks;\n"
-	"};\n"
-	"\n"
-	"static int width(struct tw_widget *w, void *state, int height) {\n"
-	"\treturn height * 3; // three times as wide as the taskbar is high\n"
-	"}\n"
-	"\n"
-	"static void draw(struct tw_widget *w, void *data, cairo_t *cr, double width, double height) {\n"
-	"\tstruct state *s = data;\n"
-	"\tchar text[64];\n"
-	"\tsnprintf(text, sizeof(text), \"%%s: %%d\", \"%s\", s->clicks);\n"
-	"\ttw_widget_set_source(w, cr, TW_COLOR_TEXT);\n"
-	"\ttw_widget_text(w, cr, text, 0, 0, width, height, 13 * tw_widget_scale(w), TW_TEXT_CENTER);\n"
-	"}\n"
-	"\n"
-	"static bool click(struct tw_widget *w, void *data, int button, double x, double y) {\n"
-	"\tstruct state *s = data;\n"
-	"\tif (button != TW_BUTTON_LEFT) {\n"
-	"\t\treturn false; // the right button opens the widget's menu\n"
-	"\t}\n"
-	"\ts->clicks++;\n"
-	"\ttw_widget_redraw(w);\n"
-	"\treturn true;\n"
-	"}\n"
-	"\n"
-	"static char *tooltip(struct tw_widget *w, void *data) {\n"
-	"\tstruct state *s = data;\n"
-	"\tchar *text = malloc(64);\n"
-	"\tsnprintf(text, 64, \"Clicked %%d times\", s->clicks);\n"
-	"\treturn text;\n"
-	"}\n"
-	"\n"
-	"TW_WIDGET_CLASS = {\n"
-	"\t.api = TW_WIDGET_API,\n"
-	"\t.state_size = sizeof(struct state),\n"
-	"\t.width = width,\n"
-	"\t.draw = draw,\n"
-	"\t.click = click,\n"
-	"\t.tooltip = tooltip,\n"
-	"};\n";
-
-char *code_widget_create(struct settings *s, const char *title) {
-	// the name: the title in small letters, digits and dashes
-	GString *name = g_string_new(NULL);
-	for (const char *c = title; c && *c; c++) {
-		if (g_ascii_isalnum(*c)) {
-			g_string_append_c(name, g_ascii_tolower(*c));
-		} else if (name->len > 0 && name->str[name->len - 1] != '-') {
-			g_string_append_c(name, '-');
-		}
-	}
-	while (name->len > 0 && name->str[name->len - 1] == '-') {
-		g_string_truncate(name, name->len - 1);
-	}
-	if (name->len == 0 || !g_ascii_isalpha(name->str[0])) {
-		g_string_prepend(name, name->len ? "widget-" : "my-widget");
-	}
-	// what goes into a C string and a comment as it is
-	GString *shown = g_string_new(NULL);
-	for (const char *c = title && *title ? title : "My widget"; *c; c++) {
-		if (*c != '"' && *c != '\\' && *c != '*' && *c != '%' && (unsigned char)*c >= ' ') {
-			g_string_append_c(shown, *c);
-		}
-	}
-	if (shown->len == 0) {
-		g_string_assign(shown, "My widget");
-	}
-	char *dir = code_widgets_dir_made();
-	char *base = g_string_free(name, FALSE);
-	char *unique = g_strdup(base), *path = NULL;
-	for (int n = 2;; n++) {
-		char *file = g_strconcat(unique, ".c", NULL);
-		path = g_build_filename(dir, file, NULL);
-		g_free(file);
-		if (!g_file_test(path, G_FILE_TEST_EXISTS)) {
-			break;
-		}
-		g_free(path);
-		g_free(unique);
-		unique = g_strdup_printf("%s-%d", base, n);
-	}
-	char *text = g_strdup_printf(template_text, shown->str, shown->str, shown->str);
-	GError *error = NULL;
-	if (!g_file_set_contents(path, text, -1, &error)) {
-		problem_text(s, "Could not write %s: %s", path, error->message);
-		g_error_free(error);
-		g_free(unique);
-		unique = NULL;
-	} else {
-		open_path(s, path);
-	}
-	g_free(text);
-	g_free(path);
-	g_free(base);
-	g_free(dir);
-	g_string_free(shown, TRUE);
-	return unique;
 }
 
 /* ---------- the group of the Taskbar page ---------- */
@@ -460,7 +347,7 @@ static void code_rebuild(struct code_group *g) {
 	GPtrArray *names = code_widgets_list();
 	char *dir = code_widgets_dir();
 	if (names->len == 0) {
-		ui_empty_row(g->list, "document-new-symbolic", "No code widgets yet",
+		ui_empty_row(g->list, "document-new-symbolic", "No custom widgets yet",
 			"Open the folder: it gets a guide and two examples, a moon phase and a focus "
 			"timer. Each C file there is a widget, compiled whenever it is saved.");
 	}
@@ -561,7 +448,7 @@ GtkWidget *code_widgets_group(struct settings *s, GtkWidget *content) {
 	struct code_group *g = g_new0(struct code_group, 1);
 	g->s = s;
 	GtkWidget *header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	GtkWidget *heading = gtk_label_new("Code widgets");
+	GtkWidget *heading = gtk_label_new("Custom widgets");
 	gtk_widget_add_css_class(heading, "tw-heading");
 	gtk_widget_set_hexpand(heading, TRUE);
 	gtk_label_set_xalign(GTK_LABEL(heading), 0);

@@ -87,7 +87,6 @@ executable(
 		'whatsnew.c',
 		'widgets/basic.c',
 		'widgets/workspaces.c',
-		'widgets/custom.c',
 		'widgets/git.c',
 		'widgets/agents.c',
 		'widgets/kernel.c',

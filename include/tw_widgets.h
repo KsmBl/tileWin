@@ -75,7 +75,7 @@ const struct tw_widget_style *tw_widget_style_find(const struct tw_widget_info *
  */
 const char *tw_widget_desktop_style(const char *type);
 
-/* The widget of that type, or of the type in "type:name" (custom:weather). */
+/* The widget of that type, or of the type in "type:name" (code:moon). */
 const struct tw_widget_info *tw_widget_find(const char *type_or_name);
 
 /*

@@ -1,11 +1,10 @@
 #!/bin/sh
 # Add widget on the Desktop page of the settings: the widgets are sorted by
 # their titles, and the search field, which has the focus when it opens, finds
-# them by the words typed; Enter adds the first one found. With nothing found
-# Enter makes a code widget named after what was typed instead: its file is
-# written from the template (with that title) into ~/.config/tileWin/widgets,
-# opened in the editor and placed on the desktop; the template compiles. Open
-# widgets folder, at the end of the menu, opens the folder.
+# them by the words typed; Enter adds the first one found. A script widget left
+# in taskbar.conf from before they went is not offered. Open widgets folder, at
+# the end of the menu, opens the folder of the custom widgets, made with the
+# examples, which the menu has the next time it opens, marked custom.
 #
 # usage: settings_add_widget.sh <build dir> <source dir>
 set -u
@@ -24,7 +23,7 @@ for needed in "$compositor" "$msg" "$settings" "$pointer" "$keyboard"; do
 		exit 77
 	fi
 done
-for needed in grim cc pkg-config; do
+for needed in grim; do
 	if ! command -v "$needed" >/dev/null 2>&1; then
 		echo "$needed is not installed: skipping"
 		exit 77
@@ -44,7 +43,7 @@ export TILEWIN_DATADIR=$source_dir TILEWIN_NO_APP_TWEAKS=1 TILEWIN_NO_AGENT_SCAN
 export GIO_USE_VFS=local TILEWIN_OPENED=$work/opened
 mkdir -p "$XDG_CONFIG_HOME/tileWin" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 conf=$XDG_CONFIG_HOME/tileWin/taskbar.conf
-printf 'desktop_widgets {\n}\n' > "$conf"
+printf 'desktop_widgets {\n}\nwidget custom:weather {\n\texec "echo sunny"\n}\n' > "$conf"
 
 failures=0
 fail() {
@@ -107,36 +106,33 @@ wait_until 5 sh -c "sed -n '/^desktop_widgets {/,/^}/p' '$conf' | grep -q '^	sto
 wait_still 10 screen
 [ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/added.png"
 
-# nothing found: Enter makes a code widget of that title
+# a script widget of a config from before they went is not offered
 ADD_Y=677 # under the row of Disk space
 open_menu
 type_text weather
-key space
-type_text station
 wait_still 5 screen
-[ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/new.png"
+[ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/weather.png"
 key return
-file=$XDG_CONFIG_HOME/tileWin/widgets/weather-station.c
-wait_for_file 5 "$file" || fail "no weather-station.c was written"
-grep -q '@title weather station' "$file" 2>/dev/null || fail "the new widget is not titled weather station"
-grep -qx "$file" "$work/opened" 2>/dev/null || fail "the new widget was not opened: $(cat "$work/opened" 2>/dev/null)"
-wait_until 5 sh -c "sed -n '/^desktop_widgets {/,/^}/p' '$conf' | grep -q 'code:weather-station'" ||
-	fail "the new widget was not placed on the desktop: $(placed)"
-[ -f "$XDG_CONFIG_HOME/tileWin/widgets/moon.c" ] || fail "the folder was not made with the examples"
-cflags=$(pkg-config --cflags cairo)
-# shellcheck disable=SC2086
-cc -std=gnu17 -fsyntax-only -Wall -Werror -I"$source_dir/widgets" $cflags "$file" 2> "$work/cc" ||
-	fail "the template does not compile: $(head -n 3 "$work/cc")"
+sleep 1
+sed -n '/^desktop_widgets {/,/^}/p' "$conf" | grep -q 'custom' &&
+	fail "the script widget was offered and added: $(placed)"
+[ -e "$XDG_CONFIG_HOME/tileWin/widgets" ] && fail "a widget was made though none was asked for"
 
-# Open widgets folder, at the end of the menu
-wait_still 10 screen
-: > "$work/opened"
-ADD_Y=734 # under the rows of Disk space and the new widget
-open_menu
-[ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/folder.png"
-click 920 1322 # Open widgets folder
+# Open widgets folder, at the end of the menu: the folder, made with the examples
+click 900 830 # Open widgets folder, under "No widget has that name"
 wait_until 5 sh -c "grep -qx '$XDG_CONFIG_HOME/tileWin/widgets' '$work/opened'" ||
-	fail "Open widgets folder did not open the folder: $(cat "$work/opened")"
+	fail "Open widgets folder did not open the folder: $(cat "$work/opened" 2>/dev/null)"
+[ -f "$XDG_CONFIG_HOME/tileWin/widgets/moon.c" ] || fail "the folder was not made with the examples"
+wait_still 5 screen
+
+# the menu opened again has them, marked custom: Focus timer comes first
+open_menu
+type_text custom
+wait_still 5 screen
+[ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/custom.png"
+key return
+wait_until 5 sh -c "sed -n '/^desktop_widgets {/,/^}/p' '$conf' | grep -q 'code:pomodoro'" ||
+	fail "typing custom and Enter did not add the focus timer: $(placed)"
 
 pgrep -f "$settings" >/dev/null || fail "the settings are no longer running"
 [ "$failures" -eq 0 ] && echo "all checks passed" || echo "$failures check(s) failed"

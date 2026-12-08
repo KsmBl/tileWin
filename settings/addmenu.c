@@ -1,12 +1,12 @@
 /*
  * The popover of Add widget, on the Taskbar and the Desktop page: a search
- * field over the widgets, sorted by their titles, and at the end New code
- * widget, which writes a widget of one's own in C to start from (codewidgets.c),
- * named after what was typed in the search field, and Open widgets folder.
+ * field over the widgets, sorted by their titles (tileWin's own and the custom
+ * widgets of the widgets folder alike), and at the end Open widgets folder.
  *
- * The field has the focus when the popover opens and starts empty; it finds
+ * The list is made again each time it opens, so a widget saved into the folder
+ * meanwhile is in it. The field has the focus when the popover opens and starts empty; it finds
  * widgets by every word typed, in their titles and descriptions; Enter adds the
- * first one shown, or makes the code widget when none is.
+ * first one shown.
  */
 #include <string.h>
 #include "settings.h"
@@ -16,8 +16,11 @@
 
 struct add_menu {
 	struct settings *s;
-	GtkWidget *search, *box, *none, *code;
+	GtkWidget *search, *box, *none;
 	GPtrArray *entries; // GtkWidget *: the buttons of the widgets, sorted
+	GPtrArray *(*build)(gpointer data);
+	gpointer data;
+	GDestroyNotify free_data;
 };
 
 GtkWidget *add_menu_entry(const char *title, const char *description) {
@@ -44,6 +47,19 @@ GtkWidget *add_menu_entry(const char *title, const char *description) {
 	return button;
 }
 
+GtkWidget *add_menu_widget_entry(const char *name) {
+	const char *description;
+	char *title = widget_title(name, &description);
+	// one's own, from the widgets folder: said so, and found by "custom"
+	char *text = g_str_has_prefix(name, "code:") ? g_strdup_printf("Custom widget%s%s",
+		description && *description ? " · " : "", description ? description : "") :
+		g_strdup(description);
+	GtkWidget *entry = add_menu_entry(title, text);
+	g_free(text);
+	g_free(title);
+	return entry;
+}
+
 static int by_title(gconstpointer a, gconstpointer b) {
 	const char *x = g_object_get_data(*(GObject *const *)a, TITLE_KEY);
 	const char *y = g_object_get_data(*(GObject *const *)b, TITLE_KEY);
@@ -52,8 +68,30 @@ static int by_title(gconstpointer a, gconstpointer b) {
 
 static void menu_free(gpointer data) {
 	struct add_menu *m = data;
-	g_ptr_array_unref(m->entries);
+	if (m->entries) {
+		g_ptr_array_unref(m->entries);
+	}
+	if (m->free_data) {
+		m->free_data(m->data);
+	}
 	g_free(m);
+}
+
+/* The entries as they are now, in place of those before. */
+static void fill(struct add_menu *m) {
+	for (guint i = 0; m->entries && i < m->entries->len; i++) {
+		gtk_box_remove(GTK_BOX(m->box), m->entries->pdata[i]);
+	}
+	if (m->entries) {
+		g_ptr_array_unref(m->entries);
+	}
+	m->entries = m->build(m->data);
+	g_ptr_array_sort(m->entries, by_title);
+	GtkWidget *after = NULL;
+	for (guint i = 0; i < m->entries->len; i++) {
+		gtk_box_insert_child_after(GTK_BOX(m->box), m->entries->pdata[i], after);
+		after = m->entries->pdata[i];
+	}
 }
 
 /* Every word typed is in the entry's title or description. */
@@ -79,18 +117,11 @@ static void on_search(GtkSearchEntry *search, gpointer data) {
 		shown += show;
 	}
 	gtk_widget_set_visible(m->none, shown == 0);
-	char *name = g_strstrip(g_strdup(query));
-	char *label = *name ? g_strdup_printf("New code widget “%s”…", name) :
-		g_strdup("New code widget…");
-	GtkWidget *box = gtk_button_get_child(GTK_BUTTON(m->code));
-	gtk_label_set_text(GTK_LABEL(gtk_widget_get_first_child(box)), label);
-	g_free(label);
-	g_free(name);
 	g_strfreev(words);
 	g_free(folded);
 }
 
-/* Enter: the first widget shown, else the code widget. */
+/* Enter: the first widget shown. */
 static void on_activate(GtkSearchEntry *search, gpointer data) {
 	struct add_menu *m = data;
 	for (guint i = 0; i < m->entries->len; i++) {
@@ -99,11 +130,11 @@ static void on_activate(GtkSearchEntry *search, gpointer data) {
 			return;
 		}
 	}
-	g_signal_emit_by_name(m->code, "clicked");
 }
 
 static void on_show(GtkWidget *popover, gpointer data) {
 	struct add_menu *m = data;
+	fill(m);
 	gtk_editable_set_text(GTK_EDITABLE(m->search), "");
 	on_search(GTK_SEARCH_ENTRY(m->search), m);
 	gtk_widget_grab_focus(m->search);
@@ -118,12 +149,14 @@ static void on_open_folder(GtkButton *button, gpointer data) {
 	code_widgets_open_folder(m->s);
 }
 
-GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code) {
+GtkWidget *add_menu_new(struct settings *s, GPtrArray *(*build)(gpointer data), gpointer data,
+		GDestroyNotify free_data) {
 	struct add_menu *m = g_new0(struct add_menu, 1);
 	m->s = s;
-	m->entries = g_ptr_array_ref(entries);
-	m->code = code;
-	g_ptr_array_sort(m->entries, by_title);
+	m->build = build;
+	m->data = data;
+	m->free_data = free_data;
+	m->entries = g_ptr_array_new(); // made when it opens
 
 	m->search = gtk_search_entry_new();
 	gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(m->search), "Search widgets");
@@ -132,9 +165,6 @@ GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code)
 	g_signal_connect(m->search, "activate", G_CALLBACK(on_activate), m);
 
 	m->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-	for (guint i = 0; i < m->entries->len; i++) {
-		gtk_box_append(GTK_BOX(m->box), m->entries->pdata[i]);
-	}
 	m->none = gtk_label_new("No widget has that name");
 	gtk_widget_add_css_class(m->none, "dim-label");
 	gtk_widget_set_margin_top(m->none, 8);
@@ -154,9 +184,9 @@ GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code)
 	gtk_box_append(GTK_BOX(outer), m->search);
 	gtk_box_append(GTK_BOX(outer), scroll);
 	gtk_box_append(GTK_BOX(outer), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-	gtk_box_append(GTK_BOX(outer), code);
 	GtkWidget *folder = add_menu_entry("Open widgets folder",
-		"The code widgets in ~/.config/tileWin/widgets, with the guide and two examples");
+		"Your own widgets, written in C, in ~/.config/tileWin/widgets; with the guide "
+		"and two examples to start from");
 	g_signal_connect(folder, "clicked", G_CALLBACK(on_open_folder), m);
 	gtk_box_append(GTK_BOX(outer), folder);
 
@@ -168,16 +198,4 @@ GtkWidget *add_menu_new(struct settings *s, GPtrArray *entries, GtkWidget *code)
 	gtk_menu_button_set_label(GTK_MENU_BUTTON(menu), "Add widget…");
 	gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), popover);
 	return menu;
-}
-
-GtkWidget *add_menu_code_entry(void) {
-	return add_menu_entry("New code widget…",
-		"Your own widget, written in C: a file to start from opens in your editor, "
-		"and the taskbar builds it each time you save it");
-}
-
-char *add_menu_query(GtkWidget *inside) {
-	GtkWidget *popover = gtk_widget_get_ancestor(inside, GTK_TYPE_POPOVER);
-	struct add_menu *m = popover ? g_object_get_data(G_OBJECT(popover), "add-menu") : NULL;
-	return g_strstrip(g_strdup(m ? gtk_editable_get_text(GTK_EDITABLE(m->search)) : ""));
 }

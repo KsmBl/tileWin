@@ -92,6 +92,7 @@ int main(void) {
 	check_page("resolution", "screen");
 	check_page("pacman", "updates");
 	check_page("efficiency cores", "screensaver");
+	check_page("custom widgets", "taskbar");
 	check_page("system updates", "updates");
 	check_page("x", NULL);
 	check_page("no such setting", NULL);

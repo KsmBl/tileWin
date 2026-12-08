@@ -20,15 +20,12 @@ struct taskbar_page {
 	bool updating;
 	GtkWidget *layout_dd, *position_dd, *height_spin;
 	GtkWidget *sections[SECTION_COUNT];
-	GtkWidget *scripts;
-	GtkWidget *custom_entry, *custom_popover;
 	GtkWidget *code; // the group of the code widgets
 	GtkWidget *font_entry, *terminal_entry, *delay_spin;
 	GtkWidget *screens_dd, *screens_box, *screens_row; // which screens get a taskbar
 	GPtrArray *screen_checks; // GtkCheckButton *, the screen's name as "name"
 	GPtrArray *root_settings;
 	guint rebuild_id;
-	char *open_dialog; // widget whose settings open after the next rebuild
 };
 
 static struct confdoc *doc(struct taskbar_page *p) {
@@ -149,76 +146,8 @@ static void schedule_rebuild(struct taskbar_page *p) {
 	}
 }
 
-static void delete_custom(struct taskbar_page *p, const char *widget) {
-	char *name = g_strdup(widget);
-	struct confdoc *d = doc(p);
-	struct cstmt *block = confdoc_block(d, "widget", name, false);
-	if (block) {
-		confdoc_remove(d, block);
-	}
-	struct cstmt *entry = widget_desktop_entry(p->s, name);
-	if (entry) {
-		confdoc_remove(d, entry);
-		desktop_page_refresh(p->s);
-	}
-	static const char *const layouts[] = { "window", "tile" };
-	for (size_t l = 0; l < G_N_ELEMENTS(layouts); l++) {
-		for (int s = 0; s < SECTION_COUNT; s++) {
-			struct cstmt *layout = confdoc_block(d, "layout", layouts[l], false);
-			GPtrArray *names = read_names(confdoc_child(layout, section_keys[s], NULL));
-			if (array_has(names, name)) {
-				for (guint i = names->len; i > 0; i--) {
-					if (strcmp(names->pdata[i - 1], name) == 0) {
-						g_ptr_array_remove_index(names, i - 1);
-					}
-				}
-				write_names(d, layout, section_keys[s], names);
-			}
-			g_ptr_array_unref(names);
-		}
-	}
-	settings_taskbar_changed(p->s);
-	settings_status(p->s, "Deleted %s", name);
-	g_free(name);
-	schedule_rebuild(p);
-}
-
-struct name_action {
-	struct taskbar_page *p;
-	char *name;
-};
-
-static struct name_action *name_action_new(struct taskbar_page *p, const char *name) {
-	struct name_action *a = g_new0(struct name_action, 1);
-	a->p = p;
-	a->name = g_strdup(name);
-	return a;
-}
-
-static void name_action_free(gpointer data, GClosure *closure) {
-	struct name_action *a = data;
-	g_free(a->name);
-	g_free(a);
-}
-
-void taskbar_delete_script(struct settings *s, const char *name) {
-	if (s->taskbar_page) {
-		delete_custom(s->taskbar_page, name);
-	}
-}
-
 static void open_widget_dialog(struct taskbar_page *p, const char *name) {
 	widget_dialog_open(p->s, name, false);
-}
-
-static void on_open_dialog(GtkButton *button, gpointer data) {
-	struct name_action *a = data;
-	open_widget_dialog(a->p, a->name);
-}
-
-static void on_delete_script(GtkButton *button, gpointer data) {
-	struct name_action *a = data;
-	delete_custom(a->p, a->name);
 }
 
 static GPtrArray *known_widgets(struct taskbar_page *p) {
@@ -239,7 +168,8 @@ static GPtrArray *known_widgets(struct taskbar_page *p) {
 	for (guint i = 0; i < root->children->len; i++) {
 		struct cstmt *c = root->children->pdata[i];
 		const char *name = cstmt_arg(c, 0);
-		if (strcmp(c->name, "widget") == 0 && name && !array_has(names, name)) {
+		if (strcmp(c->name, "widget") == 0 && name && !array_has(names, name) &&
+				tw_widget_find(name)) {
 			g_ptr_array_add(names, g_strdup(name));
 		}
 	}
@@ -262,36 +192,6 @@ static GPtrArray *known_widgets(struct taskbar_page *p) {
 	}
 	g_ptr_array_unref(code);
 	return names;
-}
-
-static void on_create_custom(GtkWidget *widget, gpointer data) {
-	struct taskbar_page *p = data;
-	const char *text = gtk_editable_get_text(GTK_EDITABLE(p->custom_entry));
-	GString *clean = g_string_new(NULL);
-	for (const char *c = text; *c; c++) {
-		bool ok = g_ascii_isalnum(*c) || *c == '_' || *c == '-';
-		g_string_append_c(clean, ok ? g_ascii_tolower(*c) : '-');
-	}
-	if (clean->len == 0) {
-		g_string_free(clean, TRUE);
-		return;
-	}
-	char *name = g_strdup_printf("custom:%s", clean->str);
-	g_string_free(clean, TRUE);
-	if (confdoc_block(doc(p), "widget", name, false)) {
-		settings_status(p->s, "A widget called %s already exists", name);
-	} else {
-		char *block = g_strdup_printf("widget %s {\n\texec \"echo Hello\"\n\tinterval 60\n}", name);
-		confdoc_append(doc(p), doc(p)->root, block);
-		g_free(block);
-		settings_taskbar_changed(p->s);
-		settings_status(p->s, "Created %s. Add it to a section of the layout to show it.", name);
-	}
-	gtk_popover_popdown(GTK_POPOVER(p->custom_popover));
-	gtk_editable_set_text(GTK_EDITABLE(p->custom_entry), "");
-	g_free(p->open_dialog);
-	p->open_dialog = name;
-	schedule_rebuild(p);
 }
 
 /* ---------- layout sections ---------- */
@@ -386,26 +286,15 @@ static void on_add_widget(GtkButton *button, gpointer data) {
 	schedule_rebuild(r->p);
 }
 
-/* New code widget: written from a template, opened in the editor, placed here. */
-static void on_new_code_widget(GtkButton *button, gpointer data) {
-	struct add_request *r = data;
-	char *title = add_menu_query(GTK_WIDGET(button));
-	char *name = code_widget_create(r->p->s, title);
-	g_free(title);
-	if (!name) {
-		return;
-	}
-	g_free(r->name);
-	r->name = g_strconcat("code:", name, NULL);
-	on_add_widget(button, r);
-	g_free(r->name);
-	r->name = NULL;
-	settings_status(r->p->s, "A new code widget opened in your editor; the taskbar builds it "
-		"each time you save it");
-	g_free(name);
-}
+struct add_place {
+	struct taskbar_page *p;
+	int section;
+};
 
-static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
+static GPtrArray *add_entries(gpointer data) {
+	struct add_place *place = data;
+	struct taskbar_page *p = place->p;
+	int section = place->section;
 	GPtrArray *used = g_ptr_array_new_with_free_func(g_free);
 	for (int s = 0; s < SECTION_COUNT; s++) {
 		GPtrArray *names = read_section(p, s);
@@ -434,9 +323,7 @@ static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 				}
 			}
 		}
-		const char *description;
-		char *title = widget_title(name, &description);
-		GtkWidget *button = add_menu_entry(title, description);
+		GtkWidget *button = add_menu_widget_entry(name);
 		struct add_request *r = g_new0(struct add_request, 1);
 		r->p = p;
 		r->section = section;
@@ -444,20 +331,17 @@ static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 		g_signal_connect_data(button, "clicked", G_CALLBACK(on_add_widget), r,
 			add_request_free, 0);
 		g_ptr_array_add(entries, button);
-		g_free(title);
 	}
 	g_ptr_array_unref(candidates);
 	g_ptr_array_unref(used);
+	return entries;
+}
 
-	GtkWidget *code = add_menu_code_entry();
-	struct add_request *r = g_new0(struct add_request, 1);
-	r->p = p;
-	r->section = section;
-	g_signal_connect_data(code, "clicked", G_CALLBACK(on_new_code_widget), r,
-		add_request_free, 0);
-	GtkWidget *menu = add_menu_new(p->s, entries, code);
-	g_ptr_array_unref(entries);
-	return menu;
+static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
+	struct add_place *place = g_new0(struct add_place, 1);
+	place->p = p;
+	place->section = section;
+	return add_menu_new(p->s, add_entries, place, g_free);
 }
 
 /* ---------- moving widgets by their handle ---------- */
@@ -689,49 +573,6 @@ static void rebuild_sections(struct taskbar_page *p) {
 	}
 }
 
-static void rebuild_scripts(struct taskbar_page *p) {
-	gtk_list_box_remove_all(GTK_LIST_BOX(p->scripts));
-	struct cstmt *root = doc(p)->root;
-	int count = 0;
-	for (guint i = 0; i < root->children->len; i++) {
-		struct cstmt *c = root->children->pdata[i];
-		const char *name = cstmt_arg(c, 0);
-		if (strcmp(c->name, "widget") != 0 || !name || !g_str_has_prefix(name, "custom:")) {
-			continue;
-		}
-		struct cstmt *exec = confdoc_child(c, "exec", NULL);
-		if (!exec) {
-			exec = confdoc_child(c, "exec_listen", NULL);
-		}
-		char *command = cstmt_join(exec, 0);
-		char *title = widget_title(name, NULL);
-		GtkWidget *row = ui_row(p->scripts, title, command ? command : "No command yet", NULL);
-		gtk_list_box_row_set_activatable(GTK_LIST_BOX_ROW(row), TRUE);
-		g_object_set_data_full(G_OBJECT(row), "widget", g_strdup(name), g_free);
-		GtkWidget *box = ui_row_box(row);
-		GtkWidget *settings = gtk_button_new_from_icon_name("emblem-system-symbolic");
-		gtk_widget_set_tooltip_text(settings, "Settings");
-		gtk_widget_add_css_class(settings, "flat");
-		gtk_widget_set_valign(settings, GTK_ALIGN_CENTER);
-		g_signal_connect_data(settings, "clicked", G_CALLBACK(on_open_dialog),
-			name_action_new(p, name), name_action_free, 0);
-		gtk_box_append(GTK_BOX(box), settings);
-		GtkWidget *remove = gtk_button_new_from_icon_name("user-trash-symbolic");
-		gtk_widget_set_tooltip_text(remove, "Delete");
-		gtk_widget_add_css_class(remove, "flat");
-		gtk_widget_set_valign(remove, GTK_ALIGN_CENTER);
-		g_signal_connect_data(remove, "clicked", G_CALLBACK(on_delete_script),
-			name_action_new(p, name), name_action_free, 0);
-		gtk_box_append(GTK_BOX(box), remove);
-		g_free(title);
-		g_free(command);
-		count++;
-	}
-	if (count == 0) {
-		ui_row(p->scripts, NULL, "No script widgets yet.", NULL);
-	}
-}
-
 static void refresh_layout_controls(struct taskbar_page *p) {
 	struct cstmt *layout = layout_block(p);
 	const char *position = cstmt_arg(confdoc_child(layout, "position", NULL), 0);
@@ -768,14 +609,7 @@ static void rebuild_all(struct taskbar_page *p) {
 	refresh_general(p);
 	p->updating = false;
 	rebuild_sections(p);
-	rebuild_scripts(p);
 	code_widgets_refresh(p->code); // where each is placed
-	if (p->open_dialog) {
-		char *name = p->open_dialog;
-		p->open_dialog = NULL;
-		open_widget_dialog(p, name);
-		g_free(name);
-	}
 }
 
 /* ---------- the screens with a taskbar ---------- */
@@ -990,39 +824,6 @@ GtkWidget *taskbar_page_new(struct settings *s) {
 		accept_drops(p, p->sections[i], i);
 		g_free(title);
 	}
-
-	GtkWidget *scripts_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-	GtkWidget *scripts_title = gtk_label_new("Script widgets");
-	gtk_widget_add_css_class(scripts_title, "tw-heading");
-	gtk_widget_set_hexpand(scripts_title, TRUE);
-	gtk_label_set_xalign(GTK_LABEL(scripts_title), 0);
-	gtk_box_append(GTK_BOX(scripts_header), scripts_title);
-
-	p->custom_popover = gtk_popover_new();
-	GtkWidget *custom_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-	p->custom_entry = gtk_entry_new();
-	gtk_entry_set_placeholder_text(GTK_ENTRY(p->custom_entry), "Name, e.g. weather");
-	g_signal_connect(p->custom_entry, "activate", G_CALLBACK(on_create_custom), p);
-	gtk_box_append(GTK_BOX(custom_box), p->custom_entry);
-	GtkWidget *create = gtk_button_new_with_label("Create");
-	gtk_widget_add_css_class(create, "suggested-action");
-	g_signal_connect(create, "clicked", G_CALLBACK(on_create_custom), p);
-	gtk_box_append(GTK_BOX(custom_box), create);
-	gtk_popover_set_child(GTK_POPOVER(p->custom_popover), custom_box);
-	GtkWidget *custom_button = gtk_menu_button_new();
-	gtk_menu_button_set_label(GTK_MENU_BUTTON(custom_button), "New script widget…");
-	gtk_menu_button_set_popover(GTK_MENU_BUTTON(custom_button), p->custom_popover);
-	gtk_box_append(GTK_BOX(scripts_header), custom_button);
-	gtk_widget_set_margin_top(scripts_header, 14);
-	gtk_box_append(GTK_BOX(content), scripts_header);
-	GtkWidget *scripts_hint = gtk_label_new(
-		"Script widgets show the output of a command. Add them to a section above with Add widget.");
-	gtk_label_set_xalign(GTK_LABEL(scripts_hint), 0);
-	gtk_label_set_wrap(GTK_LABEL(scripts_hint), TRUE);
-	gtk_widget_add_css_class(scripts_hint, "dim-label");
-	gtk_box_append(GTK_BOX(content), scripts_hint);
-	p->scripts = ui_group(content, NULL, NULL);
-	g_signal_connect(p->scripts, "row-activated", G_CALLBACK(on_row_activated), p);
 
 	menus_section_attach(s, content);
 	GtkWidget *screens = ui_group(content, "Screens",

@@ -1,6 +1,6 @@
-# Writing code widgets
+# Writing custom widgets
 
-A code widget is a widget for the taskbar and the desktop that you write
+A custom widget is a widget for the taskbar and the desktop that you write
 yourself, in C. It draws itself with [cairo](https://www.cairographics.org/),
 updates itself as often as it likes, and answers clicks, the wheel and the
 tooltip, like the widgets tileWin comes with.
@@ -10,14 +10,11 @@ compiles it when it starts and again every time you save the file, and the
 widget on the taskbar and the desktop changes at once: you can keep the file
 open in your editor and watch it change as you save.
 
-The quickest start is **New code widget…** at the end of **Add widget** (in a
-section of the taskbar, or on the **Desktop** page): type a name in its search
-field first, and it writes a widget of that title to start from (it shows its
-title and counts clicks), opens it in your editor and places it there. Each
-save builds it again. **Open widgets folder**, just under it, opens the folder in
-your file manager.
+**Open widgets folder** at the end of **Add widget** (in a section of the
+taskbar, or on the **Desktop** page) opens the folder in your file manager. The
+widgets of the folder are in the list of Add widget too, marked "Custom widget".
 
-The **Taskbar** page of the settings also has a **Code widgets** section, at its end:
+The **Taskbar** page of the settings also has a **Custom widgets** section, at its end:
 **Open folder** makes the folder the first time (with this guide and two
 examples, `moon.c` and `pomodoro.c`) and opens it in the file manager, **How to
 write one** opens this guide, and the list shows each widget of the folder with

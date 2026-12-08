@@ -402,7 +402,6 @@ extern const struct widget_impl widget_showdesktop;
 extern const struct widget_impl widget_search;
 extern const struct widget_impl widget_separator;
 extern const struct widget_impl widget_spacer;
-extern const struct widget_impl widget_custom;
 extern const struct widget_impl widget_notifications;
 extern const struct widget_impl widget_git;
 extern const struct widget_impl widget_claude;
@@ -721,7 +720,7 @@ void flyout_memory_toggle(struct panel *panel, struct popup_anchor anchor,
 		const char *task_manager);
 /*
  * infoflyouts.c: what a click on a widget without a flyout of its own opens
- * (disk, gpu, net, storage, power, keyboard, title, git and script widgets).
+ * (disk, gpu, net, storage, power, keyboard, title and git widgets).
  */
 void info_flyout_toggle(struct widget *w, struct popup_anchor anchor);
 /* Keeps reading the figures of a widget's flyout while it is closed, for its chart. */
@@ -735,9 +734,7 @@ void pulse_listen(struct panel *panel, void (*event)(void *data, const char *lin
 void pulse_unlisten(void *data);
 void flyout_history_hold(struct panel *panel);
 void flyout_history_release(void);
-/* custom.c and git.c, for their flyouts */
-void custom_run_now(struct widget *w);
-const char *custom_output(struct widget *w);
+/* git.c, for its flyout */
 const char *git_widget_repo(struct widget *w);
 struct tw_claude_usage;
 struct tw_usage_tool;

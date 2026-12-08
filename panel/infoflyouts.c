@@ -33,8 +33,8 @@
 
 /*
  * The flyouts of the widgets that had none: a click on the disk lamp, the GPU,
- * network usage, disk space, power draw, keyboard layout, window title, git
- * and script widgets opens one. They share one shape, like the CPU and memory
+ * network usage, disk space, power draw, keyboard layout, window title and
+ * git widgets opens one. They share one shape, like the CPU and memory
  * flyouts: a headline with the reading, the last minute as a chart where that
  * means something, a list of rows (some of which can be clicked) and links at
  * the bottom. Each widget type only says where its figures come from.
@@ -971,46 +971,6 @@ static void title_sample(struct info_flyout *f) {
 	free(command);
 }
 
-/* ---------- script widgets ---------- */
-
-static void custom_again(struct info_flyout *f) {
-	custom_run_now(f->widget);
-}
-
-static void add_text_rows(struct info_flyout *f, const char *text) {
-	char *copy = strdup(text ? text : "");
-	char *save = NULL;
-	for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-		add_row(f, line, NULL);
-	}
-	free(copy);
-}
-
-static void custom_sample(struct info_flyout *f) {
-	const char *colon = strchr(f->widget->name, ':');
-	snprintf(f->title, sizeof(f->title), "%s", colon ? colon + 1 : f->widget->name);
-	const char *command = widget_conf(f->widget, "exec", NULL);
-	if (!command) {
-		command = widget_conf(f->widget, "exec_listen", "");
-	}
-	snprintf(f->subtitle, sizeof(f->subtitle), "%s", command);
-	snprintf(f->rows_title, sizeof(f->rows_title), "What it said last");
-	add_text_rows(f, custom_output(f->widget));
-	struct hotspot none = { 0 };
-	char *tooltip = f->widget->impl->tooltip ? f->widget->impl->tooltip(f->widget, &none) : NULL;
-	if (tooltip && (!custom_output(f->widget) || strcmp(tooltip, custom_output(f->widget)) != 0)) {
-		add_text_rows(f, tooltip);
-	}
-	free(tooltip);
-	if (f->row_count == 0) {
-		add_row(f, "Nothing yet", NULL);
-	}
-	add_action(f, "Run it again", NULL, custom_again);
-	char *settings = widget_settings_command(f->widget); // this script's own
-	add_action(f, "Settings", settings, NULL);
-	free(settings);
-}
-
 /* ---------- git ---------- */
 
 struct git_state {
@@ -1029,6 +989,15 @@ static void git_log_done(void *data, const char *output) {
 	free(s->log);
 	s->log = strdup(output ? output : "");
 	refill(f); // everything once more, now with the log
+}
+
+static void add_text_rows(struct info_flyout *f, const char *text) {
+	char *copy = strdup(text ? text : "");
+	char *save = NULL;
+	for (char *line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
+		add_row(f, line, NULL);
+	}
+	free(copy);
 }
 
 static void git_sample(struct info_flyout *f) {
@@ -1824,7 +1793,6 @@ static const struct info_source sources[] = {
 	{ "power", 1000, power_sample, free, 0, NULL, NULL, NULL, NULL, NULL },
 	{ "keyboard", 0, keyboard_sample, free, 0, NULL, NULL, NULL, NULL, NULL },
 	{ "title", 1000, title_sample, free, 0, NULL, NULL, NULL, NULL, NULL },
-	{ "custom", 1000, custom_sample, free, 0, NULL, NULL, NULL, NULL, NULL },
 	{ "git", 2000, git_sample, git_free, 0, NULL, NULL, NULL, NULL, NULL },
 	// the AI agent usage widget, and the claude and codex widget of older configs; the
 	// charts want the room

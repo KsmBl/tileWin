@@ -413,16 +413,6 @@ static const struct tw_widget_option opts_width[] = {
 	{ "width", "Width", "Pixels", NULL },
 	{ 0 },
 };
-static const struct tw_widget_option opts_custom[] = {
-	{ "exec", "Command", "Shell command whose output is shown", NULL },
-	{ "interval", "Interval", "Seconds between runs; 0 runs it once", NULL },
-	{ "exec_listen", "Streaming command", "Instead of Command: keeps running and prints one line (or JSON) per update",
-		NULL },
-	{ "format", "Format", "{} is replaced with the output", NULL },
-	{ "icon", "Icon", "Icon name or path", NULL },
-	{ 0 },
-};
-
 /*
  * The looks on the desktop. "compact" is the widget as the taskbar draws it,
  * only bigger; the others are drawn for the desktop alone, in the colors of
@@ -573,10 +563,8 @@ const struct tw_widget_info tw_widgets[] = {
 	// the layout helpers only make sense between other widgets on the taskbar
 	{ "separator", "Separator", "A thin line", TW_WIDGET_TASKBAR, opts_width, NULL },
 	{ "spacer", "Spacer", "Empty space", TW_WIDGET_TASKBAR, opts_width, NULL },
-	{ "custom", "Script", "Shows the output of a command", STATUS | TW_WIDGET_UNLISTED,
-		opts_custom, styles_plain },
 	// code:<name>, one for each C file of ~/.config/tileWin/widgets; their options are their own
-	{ "code", "Code widget", "A widget written in C in the widgets folder",
+	{ "code", "Custom widget", "A widget written in C in the widgets folder",
 		STATUS | TW_WIDGET_UNLISTED, opts_none, styles_code },
 };
 

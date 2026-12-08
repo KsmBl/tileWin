@@ -95,23 +95,6 @@ static void on_add(GtkButton *button, gpointer data) {
 	schedule_rebuild(a->p);
 }
 
-/* New code widget: written from a template, opened in the editor, placed here. */
-static void on_new_code_widget(GtkButton *button, gpointer data) {
-	struct name_action *a = data;
-	char *title = add_menu_query(GTK_WIDGET(button));
-	char *name = code_widget_create(a->p->s, title);
-	g_free(title);
-	if (!name) {
-		return;
-	}
-	struct name_action placed = { .p = a->p, .name = g_strconcat("code:", name, NULL) };
-	on_add(button, &placed);
-	g_free(placed.name);
-	settings_status(a->p->s, "A new code widget opened in your editor; the taskbar builds it "
-		"each time you save it");
-	g_free(name);
-}
-
 static void on_settings(GtkButton *button, gpointer data) {
 	struct name_action *a = data;
 	widget_dialog_open(a->p->s, a->name, true);
@@ -128,25 +111,30 @@ static void on_remove(GtkButton *button, gpointer data) {
 }
 
 /*
- * Every widget that can go on the desktop, the scripts of taskbar.conf too. A
+ * Every widget that can go on the desktop, the code widgets too. A
  * widget that is there already comes again under a name of its own
  * (clock:2), so there can be a digital and an analog clock.
  */
-static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
+struct add_place {
+	struct desktop_page *p;
+	GPtrArray *used; // the names on the desktop
+};
+
+static void add_place_free(gpointer data) {
+	struct add_place *place = data;
+	g_ptr_array_unref(place->used);
+	g_free(place);
+}
+
+static GPtrArray *add_entries(gpointer data) {
+	struct add_place *place = data;
+	struct desktop_page *p = place->p;
+	GPtrArray *used = place->used;
 	GPtrArray *candidates = g_ptr_array_new_with_free_func(g_free);
 	for (size_t i = 0; i < tw_widget_count; i++) {
 		const struct tw_widget_info *info = &tw_widgets[i];
 		if ((info->flags & TW_WIDGET_DESKTOP) && !(info->flags & TW_WIDGET_UNLISTED)) {
 			g_ptr_array_add(candidates, g_strdup(info->type));
-		}
-	}
-	struct cstmt *root = doc(p)->root;
-	for (guint i = 0; i < root->children->len; i++) {
-		struct cstmt *c = root->children->pdata[i];
-		const char *name = cstmt_arg(c, 0);
-		if (strcmp(c->name, "widget") == 0 && name && g_str_has_prefix(name, "custom:") &&
-				!array_has(candidates, name)) {
-			g_ptr_array_add(candidates, g_strdup(name));
 		}
 	}
 	GPtrArray *code = code_widgets_list();
@@ -168,23 +156,22 @@ static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
 			g_free(unique);
 			unique = g_strdup_printf("%s:%d", name, n);
 		}
-		const char *description;
-		char *title = widget_title(name, &description);
-		GtkWidget *button = add_menu_entry(title, description);
+		GtkWidget *button = add_menu_widget_entry(name);
 		g_signal_connect_data(button, "clicked", G_CALLBACK(on_add),
 			name_action_new(p, unique), name_action_free, 0);
 		g_ptr_array_add(entries, button);
-		g_free(title);
 		g_free(unique);
 	}
 	g_ptr_array_unref(candidates);
 
-	GtkWidget *new_code = add_menu_code_entry();
-	g_signal_connect_data(new_code, "clicked", G_CALLBACK(on_new_code_widget),
-		name_action_new(p, ""), name_action_free, 0);
-	GtkWidget *menu = add_menu_new(p->s, entries, new_code);
-	g_ptr_array_unref(entries);
-	return menu;
+	return entries;
+}
+
+static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
+	struct add_place *place = g_new0(struct add_place, 1);
+	place->p = p;
+	place->used = g_ptr_array_ref(used);
+	return add_menu_new(p->s, add_entries, place, add_place_free);
 }
 
 /* "Analog clock · column -1, row 0", from its entry in desktop_widgets. */

@@ -664,7 +664,7 @@ static const struct widget_impl *impls[] = {
 	&widget_network, &widget_bluetooth, &widget_cpu, &widget_memory, &widget_disk, &widget_gpu,
 	&widget_net, &widget_storage, &widget_power, &widget_brightness,
 	&widget_keyboard, &widget_modeswitch, &widget_showdesktop, &widget_search,
-	&widget_separator, &widget_spacer, &widget_custom, &widget_notifications,
+	&widget_separator, &widget_spacer, &widget_notifications,
 	&widget_git,
 	&widget_claude,
 	&widget_codex,

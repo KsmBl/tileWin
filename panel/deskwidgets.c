@@ -436,9 +436,7 @@ static void desk_render(struct psurface *s, cairo_t *cr) {
 	}
 	if (tile(dw)) {
 		const struct tw_widget_info *info = tw_widget_find(w->name);
-		const char *colon = strchr(w->name, ':');
-		gadget_draw_caption(&gadget, &pal, info && strcmp(info->type, "custom") == 0 && colon ?
-			colon + 1 : info ? info->title : w->name);
+		gadget_draw_caption(&gadget, &pal, info ? info->title : w->name);
 	}
 	if (ds->content_width <= 0) {
 		return;

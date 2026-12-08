@@ -1243,10 +1243,6 @@ static void draw_binary(struct gadget_ctx *ctx, const struct gadget_palette *pal
 
 static const char *title_of(struct widget *w) {
 	const struct tw_widget_info *info = tw_widget_find(w->name);
-	const char *colon = strchr(w->name, ':');
-	if (info && strcmp(info->type, "custom") == 0 && colon) {
-		return colon + 1;
-	}
 	return info ? info->title : w->name;
 }
 

@@ -250,9 +250,7 @@ char *widget_title(const char *name, const char **description) {
 		g_free(type);
 		return code_widget_title(name, description);
 	}
-	if (info && strcmp(type, "custom") == 0) {
-		title = g_strdup_printf("%s: %s", info->title, colon ? colon + 1 : name);
-	} else if (info) {
+	if (info) {
 		title = colon ? g_strdup_printf("%s (%s)", info->title, colon + 1) : g_strdup(info->title);
 	}
 	if (info && description) {
@@ -1651,28 +1649,6 @@ static void quick_editor_attach(struct settings *s, GtkWidget *content) {
 
 /* ---------- the dialog ---------- */
 
-struct delete_request {
-	struct settings *s;
-	char *name;
-	GtkWidget *window;
-};
-
-static void delete_request_free(gpointer data, GClosure *closure) {
-	struct delete_request *r = data;
-	g_free(r->name);
-	g_free(r);
-}
-
-static void on_dialog_delete(GtkButton *button, gpointer data) {
-	struct delete_request *r = data;
-	struct settings *s = r->s;
-	char *name = g_strdup(r->name);
-	GtkWidget *window = r->window;
-	taskbar_delete_script(s, name);
-	g_free(name);
-	gtk_window_destroy(GTK_WINDOW(window)); // frees r
-}
-
 static void on_dialog_close(GtkButton *button, gpointer data) {
 	gtk_window_destroy(GTK_WINDOW(data));
 }
@@ -1993,20 +1969,6 @@ void widget_dialog_open(struct settings *s, const char *name, bool desktop) {
 	}
 	folded(content, "Mouse actions", actions);
 	dialog_refresh();
-
-	if (strcmp(type, "custom") == 0) {
-		GtkWidget *danger = ui_group(content, "Script widget", NULL);
-		GtkWidget *button = gtk_button_new_with_label("Delete widget");
-		gtk_widget_add_css_class(button, "destructive-action");
-		struct delete_request *r = g_new0(struct delete_request, 1);
-		r->s = s;
-		r->name = g_strdup(name);
-		r->window = window;
-		g_signal_connect_data(button, "clicked", G_CALLBACK(on_dialog_delete), r,
-			delete_request_free, 0);
-		ui_row(danger, "Delete this script widget",
-			"It is also removed from both layouts and from the desktop.", button);
-	}
 
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 	gtk_box_append(GTK_BOX(box), page);
