@@ -209,7 +209,7 @@ All styles and their sizes are listed with the widgets in `common/tw_widgets.c`;
 
 **System updates** (the System updates page of the settings): the taskbar checks for them itself, whether the `updates` widget is placed or not.
 - `updates_check yes|no`: look for updates by itself (default `yes`).
-- `updates_check_every 6`: hours between checks, 1 to 168; a failed check is tried again after a quarter of an hour.
+- `updates_check_every 6`: hours between checks, 1 to 168, or minutes with an `m` (`30m`, at least `15m`); a failed check is tried again after a quarter of an hour.
 - `updates_notify yes|no`: a notification of updates not seen before.
 - Installing them by themselves is a switch of the system, not of this file: `tilewin-updates auto on|off` (the password is asked) makes or removes `/etc/tilewin/updates-auto`.
 

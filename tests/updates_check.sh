@@ -4,6 +4,7 @@
 #  - with updates_check no in taskbar.conf, none is started; taken out, one is,
 #    with the notification (updates_notify yes, the default);
 #  - with updates_notify no, the check after it is --quiet;
+#  - updates_check_every in minutes (30m, 15m) waits that long between checks;
 #  - "tilewin-updates check"
 # runs with SIGCHLD and SIGPIPE at their defaults, not ignored as in the
 # taskbar: an ignored SIGCHLD stays so across exec, and pacman then gets no
@@ -123,6 +124,20 @@ if wait_for_file 15 "$work/started"; then
 else
 	fail "a check older than 6 hours was not done again"
 fi
+
+# minutes: the last check 20 minutes ago is not old enough for "30m", it is for "15m"
+echo "updates_check_every 30m" >> "$conf"
+sleep 2
+twenty=$(( $(date +%s) - 20 * 60 ))
+echo "$twenty" > "$work/checked-at"
+printf '%s\n' state=idle manager=pacman count=0 "checked=$twenty" \
+	> "$XDG_STATE_HOME/tileWin/updates/status"
+rm -f "$work/started"
+sleep 6
+[ -e "$work/started" ] && fail "a check 20 minutes old was done again with updates_check_every 30m"
+sed -i 's/^updates_check_every 30m$/updates_check_every 15m/' "$conf"
+wait_for_file 15 "$work/started" ||
+	fail "a check 20 minutes old was not done again with updates_check_every 15m"
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
 pgrep -f "^$panel" >/dev/null || fail "the panel is gone"

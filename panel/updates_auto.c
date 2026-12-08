@@ -3,7 +3,7 @@
  * the settings sets in taskbar.conf:
  *
  *   updates_check yes|no       # look for updates by itself (yes)
- *   updates_check_every 6      # hours between checks: 1 to 168
+ *   updates_check_every 6      # hours between checks (30m: minutes), 15m to 168
  *   updates_notify yes|no      # a notification of updates not seen before
  *
  * The taskbar runs them whether a System updates widget is placed or not: the
@@ -68,6 +68,20 @@ static const char *setting(const char *key, const char *old_key) {
 		}
 	}
 	return NULL;
+}
+
+/*
+ * The time between checks: hours ("6"), or minutes with an m ("30m"); 15
+ * minutes to a week, 6 hours for anything else.
+ */
+static long check_every_s(const char *every) {
+	char *end = NULL;
+	long n = every ? strtol(every, &end, 10) : 0;
+	if (!every || end == every || n <= 0) {
+		return 6 * 3600;
+	}
+	long s = *end == 'm' || *end == 'M' ? n * 60 : n * 3600;
+	return s < 15 * 60 ? 15 * 60 : s > 168 * 3600 ? 168 * 3600 : s;
 }
 
 static bool setting_yes(const char *key, const char *old_key) {
@@ -148,13 +162,10 @@ static void tick(void *data) {
 	time_t now = time(NULL);
 	if (!tests && ua.pid == 0 && setting_yes("updates_check", NULL) &&
 			now - ua.started >= first_s && !working()) {
-		const char *every = setting("updates_check_every", "interval");
-		long hours = every ? atol(every) : 6;
-		hours = hours < 1 ? 6 : hours > 168 ? 168 : hours;
+		long wait = check_every_s(setting("updates_check_every", "interval"));
 		long long checked;
 		bool failed;
 		last_check(&checked, &failed);
-		long wait = hours * 3600;
 		if (failed && wait > ERROR_RETRY_S) {
 			wait = ERROR_RETRY_S;
 		}

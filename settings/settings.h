@@ -221,6 +221,10 @@ void ui_list_numbers(GPtrArray *values, GPtrArray *labels, const char *label_for
 /* The same as a choice: values[0] (labels[0]) is the default, written as nothing. */
 void ui_taskbar_choice(struct settings *s, GPtrArray *keys, GtkWidget *group, const char *key,
 	const char *title, const char *hint, const char *const *values, const char *const *labels);
+/* The same with the choices in an order of their own: values[def] is the default. */
+void ui_taskbar_choice_at(struct settings *s, GPtrArray *keys, GtkWidget *group,
+	const char *key, const char *title, const char *hint, const char *const *values,
+	const char *const *labels, guint def);
 /*
  * A flat button with an icon. data is the button's own: it is freed (g_free)
  * with the button, so it must be allocated for this button alone.

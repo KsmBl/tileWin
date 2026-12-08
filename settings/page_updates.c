@@ -455,11 +455,14 @@ GtkWidget *updates_page_new(struct settings *s) {
 	ui_taskbar_key(s, p->keys, autos, "updates_check", "Look for updates automatically",
 		"The first time a minute and a half after logging in; a failed check again after a "
 		"quarter of an hour", true, 0, 0, 1);
-	static const char *const every_values[] = { "6", "1", "3", "12", "24", "168", NULL };
-	static const char *const every_labels[] = { "Every 6 hours", "Every hour", "Every 3 hours",
-		"Every 12 hours", "Once a day", "Once a week", NULL };
-	ui_taskbar_choice(s, p->keys, autos, "updates_check_every", "Check for updates",
-		NULL, every_values, every_labels);
+	// shortest first; every 6 hours, the default, is written as nothing
+	static const char *const every_values[] = { "15m", "30m", "1", "3", "6", "12", "24", "168",
+		NULL };
+	static const char *const every_labels[] = { "Every 15 minutes", "Every 30 minutes",
+		"Every hour", "Every 3 hours", "Every 6 hours", "Every 12 hours", "Once a day",
+		"Once a week", NULL };
+	ui_taskbar_choice_at(s, p->keys, autos, "updates_check_every", "Check for updates",
+		NULL, every_values, every_labels, 4);
 	ui_taskbar_key(s, p->keys, autos, "updates_notify", "Notify me of new updates",
 		"Once for each set of updates not seen before", true, 0, 0, 1);
 	p->auto_switch = gtk_switch_new();

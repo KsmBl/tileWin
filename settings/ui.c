@@ -1412,7 +1412,8 @@ struct ui_taskbar_key {
 	bool is_switch, refreshing;
 	int fallback;
 	guint timer;
-	const char *const *values; // a choice: values[0] is the default, written as nothing
+	const char *const *values; // a choice: values[def] is the default, written as nothing
+	guint def;
 };
 
 static bool setting_is_on(const char *value) {
@@ -1426,7 +1427,7 @@ static void taskbar_key_write(struct ui_taskbar_key *r) {
 	const char *value;
 	if (r->values) {
 		guint i = gtk_drop_down_get_selected(GTK_DROP_DOWN(r->widget));
-		value = i == 0 || i == GTK_INVALID_LIST_POSITION ? NULL : r->values[i];
+		value = i == r->def || i == GTK_INVALID_LIST_POSITION ? NULL : r->values[i];
 	} else if (r->is_switch) {
 		bool on = gtk_switch_get_active(GTK_SWITCH(r->widget));
 		value = on == (r->fallback != 0) ? NULL : on ? "yes" : "no";
@@ -1489,10 +1490,17 @@ void ui_taskbar_key(struct settings *s, GPtrArray *keys, GtkWidget *group, const
 void ui_taskbar_choice(struct settings *s, GPtrArray *keys, GtkWidget *group, const char *key,
 		const char *title, const char *hint, const char *const *values,
 		const char *const *labels) {
+	ui_taskbar_choice_at(s, keys, group, key, title, hint, values, labels, 0);
+}
+
+void ui_taskbar_choice_at(struct settings *s, GPtrArray *keys, GtkWidget *group,
+		const char *key, const char *title, const char *hint, const char *const *values,
+		const char *const *labels, guint def) {
 	struct ui_taskbar_key *r = g_new0(struct ui_taskbar_key, 1);
 	r->s = s;
 	r->key = key;
 	r->values = values;
+	r->def = def;
 	r->widget = gtk_drop_down_new_from_strings(labels);
 	g_signal_connect(r->widget, "notify::selected", G_CALLBACK(on_taskbar_key_switch), r);
 	ui_row(group, title, hint, r->widget);
@@ -1505,8 +1513,8 @@ void ui_taskbar_keys_refresh(GPtrArray *keys) {
 		const char *value = cstmt_arg(confdoc_child(r->s->taskbar->root, r->key, NULL), 0);
 		r->refreshing = true;
 		if (r->values) {
-			guint selected = 0;
-			for (guint v = 1; value && r->values[v]; v++) {
+			guint selected = r->def;
+			for (guint v = 0; value && r->values[v]; v++) {
 				if (g_ascii_strcasecmp(value, r->values[v]) == 0) {
 					selected = v;
 				}
