@@ -77,7 +77,47 @@ static void arrange_surface(struct sway_output *output, const struct wlr_box *fu
 	}
 }
 
+static struct wlr_scene_tree *sway_layer_get_scene(struct sway_output *output,
+		enum zwlr_layer_shell_v1_layer type, bool saver);
+
+static bool has_namespace(struct sway_layer_surface *l, const char *name) {
+	const char *ns = l->layer_surface->namespace;
+	return ns && strcmp(ns, name) == 0;
+}
+
+/*
+ * While the Start menu, quick settings or another flyout of the taskbar is open
+ * over a full screen window (a video, a game), the taskbar shows too, as on
+ * Windows: it goes over the full screen window, under the menu, and back when
+ * the menu closes.
+ */
+static void taskbar_over_fullscreen(struct sway_output *output) {
+	bool menu = false;
+	struct sway_layer_surface *l;
+	wl_list_for_each(l, &output->layer_surfaces, link) {
+		menu |= l->mapped && has_namespace(l, "tilewin-popup");
+	}
+	struct sway_workspace *ws = output_get_active_workspace(output);
+	bool fullscreen = root->fullscreen_global ||
+		(ws && ws->fullscreen && !ws->fullscreen->pending.tw_minimized);
+	bool raise = menu && fullscreen;
+	wl_list_for_each(l, &output->layer_surfaces, link) {
+		if (!has_namespace(l, "tilewin-panel") || l->saver) {
+			continue;
+		}
+		struct wlr_scene_tree *want = raise ? output->layers.shell_overlay :
+			sway_layer_get_scene(output, l->layer_surface->current.layer, false);
+		if (l->scene->tree->node.parent != want) {
+			wlr_scene_node_reparent(&l->scene->tree->node, want);
+			if (raise) {
+				wlr_scene_node_lower_to_bottom(&l->scene->tree->node);
+			}
+		}
+	}
+}
+
 void arrange_layers(struct sway_output *output) {
+	taskbar_over_fullscreen(output);
 	struct wlr_box usable_area = { 0 };
 	wlr_output_effective_resolution(output->wlr_output,
 			&usable_area.width, &usable_area.height);
@@ -248,6 +288,11 @@ static void handle_node_destroy(struct wl_listener *listener, void *data) {
 		}
 	}
 
+	// out of the output's list first: its scene is going, and arranging looks at
+	// the others (a menu going away lets the taskbar back down)
+	layer->mapped = false;
+	wl_list_remove(&layer->link);
+	wl_list_init(&layer->link);
 	if (layer->output) {
 		arrange_layers(layer->output);
 		transaction_commit_dirty();

@@ -1648,6 +1648,15 @@ test(
 )
 
 test(
+	'startmenu-fullscreen',
+	find_program('startmenu_fullscreen.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [keyboard_tool],
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'showdesktop-fullscreen',
 	find_program('showdesktop_fullscreen.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
