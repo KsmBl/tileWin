@@ -4,7 +4,8 @@
 # them by the words typed; Enter adds the first one found. A script widget left
 # in taskbar.conf from before they went is not offered. Open widgets folder, at
 # the end of the menu, opens the folder of the custom widgets, made with the
-# examples, which the menu has the next time it opens, marked custom.
+# examples, which the menu has the next time it opens, marked custom and
+# found by the name of their file.
 #
 # usage: settings_add_widget.sh <build dir> <source dir>
 set -u
@@ -125,14 +126,15 @@ wait_until 5 sh -c "grep -qx '$XDG_CONFIG_HOME/tileWin/widgets' '$work/opened'" 
 [ -f "$XDG_CONFIG_HOME/tileWin/widgets/moon.c" ] || fail "the folder was not made with the examples"
 wait_still 5 screen
 
-# the menu opened again has them, marked custom: Focus timer comes first
+# the menu opened again has them, marked custom, found by their file too:
+# pomodoro finds the Focus timer
 open_menu
-type_text custom
+type_text pomodoro
 wait_still 5 screen
 [ -n "${SHOTS:-}" ] && cp "$work/shot.png" "$SHOTS/custom.png"
 key return
 wait_until 5 sh -c "sed -n '/^desktop_widgets {/,/^}/p' '$conf' | grep -q 'code:pomodoro'" ||
-	fail "typing custom and Enter did not add the focus timer: $(placed)"
+	fail "typing pomodoro and Enter did not add the focus timer: $(placed)"
 
 pgrep -f "$settings" >/dev/null || fail "the settings are no longer running"
 [ "$failures" -eq 0 ] && echo "all checks passed" || echo "$failures check(s) failed"

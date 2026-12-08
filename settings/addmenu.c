@@ -5,7 +5,8 @@
  *
  * The list is made again each time it opens, so a widget saved into the folder
  * meanwhile is in it. The field has the focus when the popover opens and starts empty; it finds
- * widgets by every word typed, in their titles and descriptions; Enter adds the
+ * widgets by every word typed, in their titles, descriptions and names (the
+ * file of a custom widget, pomodoro for the Focus timer); Enter adds the
  * first one shown.
  */
 #include <string.h>
@@ -50,11 +51,15 @@ GtkWidget *add_menu_entry(const char *title, const char *description) {
 GtkWidget *add_menu_widget_entry(const char *name) {
 	const char *description;
 	char *title = widget_title(name, &description);
-	// one's own, from the widgets folder: said so, and found by "custom"
-	char *text = g_str_has_prefix(name, "code:") ? g_strdup_printf("Custom widget%s%s",
-		description && *description ? " · " : "", description ? description : "") :
+	// one's own, from the widgets folder: said so with its file, and found by "custom"
+	char *text = g_str_has_prefix(name, "code:") ? g_strdup_printf("Custom widget · %s.c%s%s",
+		name + 5, description && *description ? " · " : "", description ? description : "") :
 		g_strdup(description);
 	GtkWidget *entry = add_menu_entry(title, text);
+	// found by its name too: pomodoro for the Focus timer, storage for Disk space
+	char *all = g_strdup_printf("%s %s %s", title, text ? text : "", name);
+	g_object_set_data_full(G_OBJECT(entry), TEXT_KEY, g_utf8_casefold(all, -1), g_free);
+	g_free(all);
 	g_free(text);
 	g_free(title);
 	return entry;
