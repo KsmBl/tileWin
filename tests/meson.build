@@ -1105,6 +1105,15 @@ test(
 )
 
 test(
+	'saver-fps',
+	find_program('saver_fps.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	env: saver_gui_env,
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'activate-running',
 	find_program('activate_running.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

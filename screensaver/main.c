@@ -28,7 +28,6 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 
-#define FRAME_MS 33
 #define GRACE_MS 1000    // input right after the start is the input that started it
 #define MOVE_PIXELS 12   // a pointer that drifts less is not someone coming back
 #define DESKTOP_WAIT_MS 500 // how long the picture of the screen may take before it starts
@@ -45,6 +44,8 @@ struct output {
 	int width, height;
 	bool configured, frame_pending;
 	struct timespec last_frame;
+	double due;         // with fps: when the next frame may be drawn, monotonic seconds
+	long frames;        // drawn, for TILEWIN_SAVER_FRAMES
 	cairo_surface_t *desktop; // the screen before the saver covered it
 	struct zwlr_screencopy_frame_v1 *copy;
 	struct wl_buffer *copy_buffer;
@@ -92,6 +93,12 @@ static void input(void) {
 
 /* ---------- drawing ---------- */
 
+static double monotonic_s(void) {
+	struct timespec t;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec + t.tv_nsec / 1e9;
+}
+
 static void frame_done(void *data, struct wl_callback *callback, uint32_t time) {
 	struct output *o = data;
 	wl_callback_destroy(callback);
@@ -121,6 +128,7 @@ static void render(struct output *o) {
 		o->run = saver_run_new(ss.saver, o->width, o->height, &options);
 	}
 	saver_run_draw(o->run, buffer->cairo, dt);
+	o->frames++;
 	cairo_surface_flush(buffer->surface);
 	wl_surface_attach(o->surface, buffer->buffer, 0, 0);
 	wl_surface_damage_buffer(o->surface, 0, 0, o->width, o->height);
@@ -790,18 +798,32 @@ int main(int argc, char **argv) {
 	capture_desktops();
 	clock_gettime(CLOCK_MONOTONIC, &ss.started);
 
+	/*
+	 * A frame for each one the screen shows: a screen draws the next as soon as
+	 * the compositor says the last was shown (its frame callback), so it runs at
+	 * the rate of that screen, 60 or 144 a second, and not at all while it is
+	 * not shown. With "fps" in the screensaver block, at most that many: the
+	 * next frame is due a period after the one before was due, not after it was
+	 * drawn, so the time a frame takes does not slow it down below that.
+	 */
 	ss.running = true;
-	struct timespec next_frame = ss.started;
+	double period = ss.options.max_fps > 0 ? 1.0 / ss.options.max_fps : 0;
 	while (ss.running) {
-		if (ms_since(&next_frame) >= 0) {
-			wl_list_for_each(o, &ss.outputs, link) {
-				render(o);
+		double now = monotonic_s();
+		int wait = -1; // until the compositor says something: a frame shown, input
+		wl_list_for_each(o, &ss.outputs, link) {
+			if (!o->configured || o->frame_pending) {
+				continue;
 			}
-			clock_gettime(CLOCK_MONOTONIC, &next_frame);
-			next_frame.tv_nsec += FRAME_MS * 1000000L;
-			if (next_frame.tv_nsec >= 1000000000L) {
-				next_frame.tv_sec++;
-				next_frame.tv_nsec -= 1000000000L;
+			if (period > 0 && now < o->due) {
+				int ms = (int)ceil((o->due - now) * 1000);
+				wait = wait < 0 || ms < wait ? ms : wait;
+				continue;
+			}
+			render(o);
+			if (period > 0) {
+				// fallen behind by more than a frame (a slow one): from now on
+				o->due = now - o->due > period ? now + period : o->due + period;
 			}
 		}
 		while (wl_display_prepare_read(ss.display) != 0) {
@@ -811,9 +833,8 @@ int main(int argc, char **argv) {
 			wl_display_cancel_read(ss.display);
 			break;
 		}
-		long wait = -ms_since(&next_frame);
 		struct pollfd fd = { .fd = wl_display_get_fd(ss.display), .events = POLLIN };
-		int ret = poll(&fd, 1, wait > 0 ? (int)wait : 0);
+		int ret = poll(&fd, 1, wait);
 		if (ret > 0 && (fd.revents & POLLIN)) {
 			if (wl_display_read_events(ss.display) < 0) {
 				break;
@@ -829,6 +850,16 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	// the tests: how many frames each screen got in how long
+	const char *frames = getenv("TILEWIN_SAVER_FRAMES");
+	FILE *f = frames && *frames ? fopen(frames, "w") : NULL;
+	if (f) {
+		double ran = monotonic_s() - (ss.started.tv_sec + ss.started.tv_nsec / 1e9);
+		wl_list_for_each(o, &ss.outputs, link) {
+			fprintf(f, "%s %ld %.3f\n", o->name ? o->name : "?", o->frames, ran);
+		}
+		fclose(f);
+	}
 	struct output *tmp;
 	wl_list_for_each_safe(o, tmp, &ss.outputs, link) {
 		destroy_output(o);

@@ -616,6 +616,10 @@ char *saver_options_load(struct saver_options *options) {
 		value = twconf_value(block, "stats");
 		options->show_stats = value && (strcasecmp(value, "yes") == 0 ||
 			strcasecmp(value, "on") == 0 || strcasecmp(value, "true") == 0);
+		value = twconf_value(block, "fps");
+		if (value && atoi(value) > 0) {
+			options->max_fps = atoi(value) < 10 ? 10 : atoi(value) > 240 ? 240 : atoi(value);
+		}
 		value = twconf_value(block, "photo_seconds");
 		if (value && atoi(value) >= 2) {
 			options->photo_seconds = atoi(value);
