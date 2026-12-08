@@ -3,6 +3,7 @@
 #include <string.h>
 #include "savers.h"
 #include "settings.h"
+#include "tw_battery.h"
 
 /*
  * The Screen saver page, like the Screen Saver Settings of Windows: which
@@ -32,6 +33,8 @@ struct screensaver_page {
 	GtkWidget *speed_dd, *speed_row, *text_entry, *text_row, *photos_entry, *photos_row;
 	GtkWidget *seconds_spin, *seconds_row, *preview_button, *preview, *options;
 	GtkWidget *stats_switch, *stats_row;
+	GPtrArray *power;     // struct power_row *: the rows of Power use
+	GtkWidget *power_group;
 	GPtrArray *own;       // struct own_row *: the rows of the savers' own settings
 	struct saver_run *run;
 	const struct saver *shown; // what the preview runs
@@ -46,6 +49,25 @@ struct own_row {
 	GtkWidget *row, *control;
 	char *key;            // "<saver>_<key>"
 };
+
+/* A dropdown of Power use: a key of the block and what it can be. */
+struct power_row {
+	const char *key;
+	const char *const *values; // NULL-terminated; "" for the key left out
+	const char *fallback;      // what the key left out means
+	GtkWidget *dd;
+};
+
+static const char *const fps_values[] = { "", "120", "60", "30", "15", NULL };
+static const char *const fps_labels[] = { "Each frame of the screen", "120 a second",
+	"60 a second", "30 a second", "15 a second", NULL };
+static const char *const fps_battery_values[] = { "screen", "120", "60", "", "15", NULL };
+static const char *const cores_values[] = { "", "performance", "efficiency", NULL };
+static const char *const cores_labels[] = { "As the system decides", "Best performance",
+	"Lowest power use", NULL };
+static const char *const dim_values[] = { "", "75", "50", "25", NULL };
+static const char *const dim_labels[] = { "No", "To three quarters", "To half",
+	"To a quarter", NULL };
 
 /* ---------- reading and writing ---------- */
 
@@ -255,6 +277,7 @@ static void update_rows(struct screensaver_page *p) {
 	gtk_widget_set_visible(p->seconds_row, any && (random || strcmp(name, "photos") == 0));
 	gtk_widget_set_sensitive(p->preview_button, any);
 	gtk_widget_set_visible(p->options, any && strcmp(name, "blank") != 0);
+	gtk_widget_set_visible(p->power_group, any);
 	// a setting that goes with one choice of another, like a kind of Doomsday, only with it
 	GPtrArray *own = own_settings(p, NULL);
 	struct saver_options options = {
@@ -354,6 +377,20 @@ static void refresh(struct screensaver_page *p) {
 			gtk_drop_down_set_selected(GTK_DROP_DOWN(r->control), k);
 		}
 	}
+	for (guint i = 0; i < p->power->len; i++) {
+		struct power_row *r = p->power->pdata[i];
+		const char *v = saver_value(p, r->key);
+		guint k = 0;
+		for (guint j = 0; r->values[j]; j++) {
+			// what the key holds; left out, the choice of "" (or what it means)
+			if (v ? g_ascii_strcasecmp(r->values[j], v) == 0 ||
+					(!*r->values[j] && g_ascii_strcasecmp(r->fallback, v) == 0) :
+					!*r->values[j]) {
+				k = j;
+			}
+		}
+		gtk_drop_down_set_selected(GTK_DROP_DOWN(r->dd), k);
+	}
 	p->updating = false;
 	update_rows(p);
 	// the preview starts over only when what it shows changed
@@ -418,6 +455,18 @@ static void on_lock(GObject *object, GParamSpec *pspec, gpointer data) {
 	confdoc_set(d, d->root, "screensaver_lock", NULL, on ? "yes" : NULL);
 	settings_common_changed(p->s, false);
 	settings_command(p->s, "screensaver_lock %s", on ? "yes" : "no");
+}
+
+static void on_power(GObject *dropdown, GParamSpec *pspec, gpointer data) {
+	struct screensaver_page *p = data;
+	if (p->updating) {
+		return;
+	}
+	struct power_row *r = g_object_get_data(dropdown, "power-row");
+	guint sel = gtk_drop_down_get_selected(GTK_DROP_DOWN(r->dd));
+	const char *value = r->values[sel];
+	saver_write(p, r->key, value && *value ? value : NULL);
+	refresh(p);
 }
 
 static void on_speed(GObject *dropdown, GParamSpec *pspec, gpointer data) {
@@ -506,6 +555,7 @@ static void own_row_free(gpointer data) {
 /* The rows of every saver's own settings, shown only while that saver is picked. */
 static void add_own_rows(struct screensaver_page *p, GtkWidget *group) {
 	p->own = g_ptr_array_new_with_free_func(own_row_free);
+	p->power = g_ptr_array_new(); // the rows go with their dropdowns
 	for (int i = 0; i < saver_count; i++) {
 		const struct saver *sv = savers[i];
 		for (const struct saver_option *o = sv->options; o && o->key; o++) {
@@ -570,6 +620,70 @@ static void on_item_bind(GtkSignalListItemFactory *factory, GtkListItem *item, g
 	const char *shot = i >= 2 && i - 2 < (guint)saver_count ? saver_screenshot(savers[i - 2]) : NULL;
 	gtk_picture_set_filename(GTK_PICTURE(picture), shot);
 	gtk_widget_set_opacity(picture, shot ? 1 : 0);
+}
+
+static void power_row(struct screensaver_page *p, GtkWidget *group, const char *title,
+		const char *subtitle, const char *key, const char *const *values,
+		const char *const *labels, const char *fallback) {
+	struct power_row *r = g_new0(struct power_row, 1);
+	r->key = key;
+	r->values = values;
+	r->fallback = fallback;
+	r->dd = gtk_drop_down_new_from_strings(labels);
+	g_object_set_data_full(G_OBJECT(r->dd), "power-row", r, g_free);
+	g_signal_connect(r->dd, "notify::selected", G_CALLBACK(on_power), p);
+	g_ptr_array_add(p->power, r);
+	ui_row(group, title, subtitle, r->dd);
+}
+
+/* The processor has performance and efficiency cores (Intel's P- and E-cores). */
+static bool hybrid_cpu(void) {
+	const char *root = g_getenv("TILEWIN_SYS_CPU");
+	root = root && *root ? root : "/sys/devices";
+	char *a = g_strdup_printf("%s/cpu_core/cpus", root), *b = g_strdup_printf("%s/cpu_atom/cpus", root);
+	bool both = g_file_test(a, G_FILE_TEST_EXISTS) && g_file_test(b, G_FILE_TEST_EXISTS);
+	g_free(a);
+	g_free(b);
+	return both;
+}
+
+/*
+ * Power use: what the saver may cost. A laptop gets each choice twice, plugged
+ * in and on battery (where the saver looks every few seconds which it is on), and
+ * the dimming of its screen; a desktop, which never runs on a battery, gets them
+ * once; a processor with one kind of core gets no choice of cores. The savers
+ * draw with the processor, so there is no graphics card to choose.
+ */
+static void add_power_rows(struct screensaver_page *p, GtkWidget *content) {
+	bool has_battery, on_battery;
+	tw_power_source(tw_power_supply_dir(), &has_battery, &on_battery);
+	bool hybrid = hybrid_cpu();
+	GtkWidget *group = ui_group(content, "Power use",
+		"The screen savers draw with the processor; the graphics card only shows the picture");
+	p->power_group = gtk_widget_get_parent(group); // the heading goes with the rows
+	const char *cores_text = "Best performance runs it on the performance cores; lowest power "
+		"use on the efficiency cores, which draw less but may not keep up";
+	if (has_battery) {
+		power_row(p, group, "Frame rate when plugged in", "Fewer frames use less power",
+			"fps", fps_values, fps_labels, "screen");
+		power_row(p, group, "Frame rate on battery", NULL,
+			"fps_battery", fps_battery_values, fps_labels, "30");
+		if (hybrid) {
+			power_row(p, group, "Processor when plugged in", cores_text,
+				"cores", cores_values, cores_labels, "");
+			power_row(p, group, "Processor on battery", NULL,
+				"cores_battery", cores_values, cores_labels, "");
+		}
+		power_row(p, group, "Dim the screen on battery", "While the screen saver runs; "
+			"it comes back as it was when it ends or the computer is plugged in",
+			"dim_battery", dim_values, dim_labels, "");
+	} else {
+		power_row(p, group, "Frame rate", "Fewer frames use less power",
+			"fps", fps_values, fps_labels, "screen");
+		if (hybrid) {
+			power_row(p, group, "Processor", cores_text, "cores", cores_values, cores_labels, "");
+		}
+	}
 }
 
 GtkWidget *screensaver_page_new(struct settings *s) {
@@ -665,6 +779,8 @@ GtkWidget *screensaver_page_new(struct settings *s) {
 		ui_spin_choice(p->seconds_spin,
 			(const int[]){ 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, -1 }, "%d seconds", NULL));
 	add_own_rows(p, options);
+
+	add_power_rows(p, content);
 
 	s->screensaver_page = p;
 	refresh(p);

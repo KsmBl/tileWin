@@ -24,10 +24,12 @@
 #include <wayland-client.h>
 #include <sys/mman.h>
 #include "pool-buffer.h"
+#include "saver_power.h"
 #include "saver_util.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 
+#define POWER_CHECK_S 5.0 // how often it looks whether it runs on battery
 #define GRACE_MS 1000    // input right after the start is the input that started it
 #define MOVE_PIXELS 12   // a pointer that drifts less is not someone coming back
 #define DESKTOP_WAIT_MS 500 // how long the picture of the screen may take before it starts
@@ -807,17 +809,24 @@ int main(int argc, char **argv) {
 	 * drawn, so the time a frame takes does not slow it down below that.
 	 */
 	ss.running = true;
-	double period = ss.options.max_fps > 0 ? 1.0 / ss.options.max_fps : 0;
+	saver_power_init(&ss.options); // the limit, the cores, the backlight: power.c
+	double period = 0, power_checked = monotonic_s();
 	while (ss.running) {
 		double now = monotonic_s();
-		int wait = -1; // until the compositor says something: a frame shown, input
+		if (now - power_checked >= POWER_CHECK_S) {
+			saver_power_check(); // plugged in or out while it runs
+			power_checked = now;
+		}
+		period = saver_power_fps() > 0 ? 1.0 / saver_power_fps() : 0;
+		// until the compositor says something (a frame shown, input), or the next look
+		int wait = (int)ceil((power_checked + POWER_CHECK_S - now) * 1000);
 		wl_list_for_each(o, &ss.outputs, link) {
 			if (!o->configured || o->frame_pending) {
 				continue;
 			}
 			if (period > 0 && now < o->due) {
 				int ms = (int)ceil((o->due - now) * 1000);
-				wait = wait < 0 || ms < wait ? ms : wait;
+				wait = ms < wait ? ms : wait;
 				continue;
 			}
 			render(o);
@@ -850,6 +859,7 @@ int main(int argc, char **argv) {
 		}
 	}
 
+	saver_power_finish();
 	// the tests: how many frames each screen got in how long
 	const char *frames = getenv("TILEWIN_SAVER_FRAMES");
 	FILE *f = frames && *frames ? fopen(frames, "w") : NULL;

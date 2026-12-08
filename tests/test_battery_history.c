@@ -47,19 +47,39 @@ int main(void) {
 
 	// reading the battery: the mouse's tells no charge, the mains are no battery
 	int percent = -1;
-	bool charging = true;
+	bool charging = true, has_battery = true, on_battery = true;
 	check(!tw_battery_read(root, &percent, &charging), "no battery in an empty folder");
 	put("AC", "type", "Mains");
+	put("AC", "online", "1");
 	put("hidpp_battery_0", "type", "Battery");
+	put("hidpp_battery_0", "scope", "Device");
+	put("hidpp_battery_0", "status", "Discharging");
 	check(!tw_battery_read(root, &percent, &charging), "a mouse's battery is not the computer's");
+	tw_power_source(root, &has_battery, &on_battery);
+	check(!has_battery && !on_battery, "a desktop with a mouse that discharges has no battery");
+	put("AC", "online", "0");
+	tw_power_source(root, &has_battery, &on_battery);
+	check(!has_battery && !on_battery, "nor runs on one with its mains off line");
+	put("AC", "online", "1");
 	put("BAT0", "type", "Battery");
 	put("BAT0", "capacity", "57");
 	put("BAT0", "status", "Discharging");
 	check(tw_battery_read(root, &percent, &charging) && percent == 57 && !charging,
 		"the battery reads 57%, discharging");
+	tw_power_source(root, &has_battery, &on_battery);
+	check(has_battery && on_battery, "a laptop whose battery discharges runs on it");
 	put("BAT0", "status", "Charging");
 	check(tw_battery_read(root, &percent, &charging) && percent == 57 && charging,
 		"and charging once plugged in");
+	tw_power_source(root, &has_battery, &on_battery);
+	check(has_battery && !on_battery, "plugged in it does not");
+	put("BAT0", "status", "Not charging"); // full, or held below full, on the mains
+	tw_power_source(root, &has_battery, &on_battery);
+	check(has_battery && !on_battery, "nor when plugged in and not charging");
+	put("AC", "online", "0");
+	tw_power_source(root, &has_battery, &on_battery);
+	check(has_battery && on_battery, "with no mains it does, whatever the battery says");
+	put("AC", "online", "1");
 
 	// taking readings down
 	struct tw_battery_history h = { 0 };

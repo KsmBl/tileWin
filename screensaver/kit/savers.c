@@ -591,6 +591,23 @@ void saver_color(const struct saver_options *options, const struct saver *saver,
 	}
 }
 
+/* "fps": a number from 10 to 240, "screen" (or 0) for each frame of the screen. */
+static int fps_value(const char *value, int fallback) {
+	if (!value) {
+		return fallback;
+	}
+	int n = atoi(value);
+	if (n <= 0) {
+		return 0;
+	}
+	return n < 10 ? 10 : n > 240 ? 240 : n;
+}
+
+static int cores_value(const char *value) {
+	return !value ? 0 : strcasecmp(value, "performance") == 0 ? 1 :
+		strcasecmp(value, "efficiency") == 0 ? 2 : 0;
+}
+
 char *saver_options_load(struct saver_options *options) {
 	*options = (struct saver_options){ .speed = 1, .photo_seconds = 8 };
 	char *dir = tw_config_dir();
@@ -616,10 +633,12 @@ char *saver_options_load(struct saver_options *options) {
 		value = twconf_value(block, "stats");
 		options->show_stats = value && (strcasecmp(value, "yes") == 0 ||
 			strcasecmp(value, "on") == 0 || strcasecmp(value, "true") == 0);
-		value = twconf_value(block, "fps");
-		if (value && atoi(value) > 0) {
-			options->max_fps = atoi(value) < 10 ? 10 : atoi(value) > 240 ? 240 : atoi(value);
-		}
+		options->max_fps = fps_value(twconf_value(block, "fps"), 0);
+		options->max_fps_battery = fps_value(twconf_value(block, "fps_battery"), 30);
+		options->cores = cores_value(twconf_value(block, "cores"));
+		options->cores_battery = cores_value(twconf_value(block, "cores_battery"));
+		value = twconf_value(block, "dim_battery");
+		options->dim_battery = value && atoi(value) > 0 && atoi(value) < 100 ? atoi(value) : 0;
 		value = twconf_value(block, "photo_seconds");
 		if (value && atoi(value) >= 2) {
 			options->photo_seconds = atoi(value);

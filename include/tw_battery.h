@@ -28,6 +28,14 @@ const char *tw_power_supply_dir(void);
  */
 bool tw_battery_read(const char *root, int *percent, bool *charging);
 
+/*
+ * Whether the computer has a battery of its own (not that of a mouse or a
+ * headset, scope Device) and whether it runs on it now: a battery that
+ * discharges, or no mains supply online. A desktop has no battery and never
+ * runs on one.
+ */
+void tw_power_source(const char *root, bool *has_battery, bool *on_battery);
+
 struct tw_battery_sample {
 	long long time; // unix time
 	int percent;

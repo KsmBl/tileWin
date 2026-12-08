@@ -52,6 +52,35 @@ bool tw_battery_read(const char *root, int *percent, bool *charging) {
 	return found;
 }
 
+void tw_power_source(const char *root, bool *has_battery, bool *on_battery) {
+	*has_battery = *on_battery = false;
+	DIR *dir = opendir(root);
+	if (!dir) {
+		return;
+	}
+	bool mains = false, discharging = false;
+	struct dirent *de;
+	while ((de = readdir(dir))) {
+		char base[512], buf[64];
+		snprintf(base, sizeof(base), "%s/%s", root, de->d_name);
+		if (de->d_name[0] == '.' || !read_value(base, "type", buf, sizeof(buf))) {
+			continue;
+		}
+		if (strcmp(buf, "Battery") == 0) {
+			if (read_value(base, "scope", buf, sizeof(buf)) && strcmp(buf, "Device") == 0) {
+				continue;
+			}
+			*has_battery = true;
+			discharging = discharging ||
+				(read_value(base, "status", buf, sizeof(buf)) && strcmp(buf, "Discharging") == 0);
+		} else if (strcmp(buf, "Mains") == 0) {
+			mains = mains || (read_value(base, "online", buf, sizeof(buf)) && atoi(buf) == 1);
+		}
+	}
+	closedir(dir);
+	*on_battery = *has_battery && (discharging || !mains);
+}
+
 void tw_battery_history_free(struct tw_battery_history *h) {
 	free(h->samples);
 	h->samples = NULL;

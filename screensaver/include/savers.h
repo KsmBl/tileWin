@@ -47,7 +47,11 @@ struct saver_options {
 	const char *output;    // the screen it is shown on, NULL for a preview
 	cairo_surface_t *desktop; // that screen as it was before the saver covered it, or NULL
 	bool show_stats;       // shows frames a second and the processor's use in a corner
-	int max_fps;           // frames a second at most; 0: one for each frame of the screen
+	int max_fps;           // frames a second at most on mains power (or without a battery);
+	                       // 0: one for each frame of the screen
+	int max_fps_battery;   // the same on battery
+	int cores, cores_battery; // the kind of cores: 0 any, 1 performance, 2 efficiency
+	int dim_battery;       // on battery the backlight goes down to this percent; 0: not
 	const char *const *settings; // the savers' own settings: name, value, name, value...
 	int setting_count;           // names and values together
 };

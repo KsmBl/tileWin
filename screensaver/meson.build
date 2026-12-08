@@ -18,10 +18,11 @@ lib_saver_kit = static_library(
 screensaver_exe = executable(
 	'tilewin-screensaver', [
 		'main.c',
+		'power.c',
 		wl_protos_src,
 	],
 	include_directories: [sway_inc, saver_inc],
-	dependencies: saver_deps + [wayland_client],
+	dependencies: saver_deps + [wayland_client] + (sdbus.found() ? [sdbus] : []),
 	link_whole: [lib_saver_kit],
 	link_with: [lib_sway_common, lib_sway_client],
 	export_dynamic: true,

@@ -1,9 +1,16 @@
 #!/bin/bash
-# The frame rate of tilewin-screensaver in a nested tileWin whose screen shows
-# 60 frames a second: one frame for each the screen shows (it used to wait 33
-# ms after drawing each, so it ran at 30 at best and slower the longer a frame
-# took), and with "fps 30" in its block about 30, also for a saver that takes
-# a while to draw a frame.
+# The frame rate and the power of tilewin-screensaver in a nested tileWin whose
+# screen shows 60 frames a second, with stand-ins of the power supplies, the
+# backlight and the kinds of cores:
+#  - on a computer without a battery: one frame for each the screen shows (it
+#    used to wait 33 ms after drawing each, so it ran at 30 at best and slower
+#    the longer a frame took), with "fps 30" about 30, also for a saver that
+#    takes a while to draw a frame; fps_battery and dim_battery do nothing;
+#  - on battery: 30 by default (fps_battery), dim_battery dims the backlight
+#    while it runs and brings it back after, and plugging in while it runs
+#    brings it back at once; a saver killed while it dimmed leaves it to the
+#    next one, which brings it back;
+#  - cores_battery efficiency runs it on the efficiency cores only.
 #
 # usage: saver_fps.sh <build dir> <source dir>
 set -u
@@ -32,6 +39,30 @@ export XDG_CONFIG_HOME=$work/config XDG_STATE_HOME=$work/state
 export XDG_CACHE_HOME=$work/cache XDG_DATA_HOME=$work/data
 export TILEWIN_DATADIR=$source_dir TILEWIN_NO_APP_TWEAKS=1
 export TILEWIN_SAVERS=${TILEWIN_SAVERS:-$build/screensaver/savers}
+# a desktop to begin with: mains power, no battery; a backlight of 1000 and
+# two kinds of cores, 0 the performance one and 1 the efficiency one
+power=$work/power light=$work/backlight cpus=$work/cpu
+mkdir -p "$power/AC" "$light/panel" "$cpus/cpu_core" "$cpus/cpu_atom"
+echo Mains > "$power/AC/type"
+echo 1 > "$power/AC/online"
+echo 1000 > "$light/panel/max_brightness"
+echo 800 > "$light/panel/brightness"
+echo 0 > "$cpus/cpu_core/cpus"
+echo 1 > "$cpus/cpu_atom/cpus"
+export TILEWIN_SYS_POWER=$power TILEWIN_SYS_BACKLIGHT=$light TILEWIN_SYS_CPU=$cpus
+battery() { # charging|discharging: a laptop on mains or on battery
+	mkdir -p "$power/BAT0"
+	echo Battery > "$power/BAT0/type"
+	echo 60 > "$power/BAT0/capacity"
+	if [ "$1" = discharging ]; then
+		echo Discharging > "$power/BAT0/status"
+		echo 0 > "$power/AC/online"
+	else
+		echo Charging > "$power/BAT0/status"
+		echo 1 > "$power/AC/online"
+	fi
+}
+brightness() { cat "$light/panel/brightness"; }
 mkdir -p "$XDG_CONFIG_HOME/tileWin" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 
 failures=0
@@ -70,7 +101,7 @@ export WAYLAND_DISPLAY=$(cat "$work/display")
 fps() { # saver, lines of the screensaver block
 	local name=$1
 	shift
-	printf 'screensaver {\n%s\n}\n' "$*" > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
+	{ echo 'screensaver {'; [ $# -gt 0 ] && printf '%s\n' "$@"; echo '}'; } > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
 	rm -f "$work/frames"
 	TILEWIN_SAVER_FRAMES=$work/frames "$saver" --saver "$name" > /dev/null 2>&1 &
 	local pid=$!
@@ -93,6 +124,50 @@ got=$(fps thunderstorm "fps 30")
 echo "thunderstorm, fps 30: ${got:-?} frames a second"
 [ "${got:-0}" -ge 25 ] && [ "${got:-99}" -le 32 ] ||
 	fail "with fps 30 thunderstorm ran at ${got:-?}, slowed down by the time a frame takes"
+
+# a desktop: the battery's settings do nothing
+got=$(fps matrix "fps_battery 15" "dim_battery 50")
+[ "${got:-0}" -ge 45 ] || fail "without a battery fps_battery held it at ${got:-?}"
+[ "$(brightness)" = 800 ] || fail "without a battery dim_battery dimmed the screen"
+
+# on battery: 30 by default, and the screen dimmed while it runs
+battery discharging
+start() { # lines of the block: a saver that runs until stopped
+	{ echo 'screensaver {'; [ $# -gt 0 ] && printf '%s\n' "$@"; echo '}'; } > "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
+	rm -f "$work/frames"
+	TILEWIN_SAVER_FRAMES=$work/frames "$saver" --saver matrix > /dev/null 2>&1 &
+	running=$!
+}
+got=$(fps matrix)
+echo "matrix on battery: ${got:-?} frames a second"
+[ "${got:-0}" -ge 25 ] && [ "${got:-99}" -le 32 ] || fail "on battery it ran at ${got:-?}, not 30"
+start "dim_battery 50" "cores_battery efficiency"
+wait_until 5 sh -c "[ \"\$(cat '$light/panel/brightness')\" = 400 ]" ||
+	fail "on battery dim_battery 50 did not dim the screen to half ($(brightness))"
+allowed=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "/proc/$running/status")
+[ "$allowed" = 1 ] || fail "cores_battery efficiency: it runs on cores $allowed, not 1"
+# plugged in while it runs: back up, and on any core again
+battery charging
+wait_until 8 sh -c "[ \"\$(cat '$light/panel/brightness')\" = 800 ]" ||
+	fail "plugged in while it ran, the screen stayed dimmed ($(brightness))"
+battery discharging
+wait_until 8 sh -c "[ \"\$(cat '$light/panel/brightness')\" = 400 ]" ||
+	fail "unplugged while it ran, the screen was not dimmed again ($(brightness))"
+kill -TERM $running
+wait $running
+[ "$(brightness)" = 800 ] || fail "the screen stayed dimmed after the saver ended ($(brightness))"
+
+# killed while it dimmed: the next one brings it back
+start "dim_battery 50"
+wait_until 5 sh -c "[ \"\$(cat '$light/panel/brightness')\" = 400 ]"
+kill -KILL $running
+wait $running 2>/dev/null
+battery charging
+start "dim_battery 50"
+sleep 1
+kill -TERM $running
+wait $running
+[ "$(brightness)" = 800 ] || fail "a saver killed while dimming left the screen dimmed ($(brightness))"
 
 "$msg" -s "$sock" -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"
 if [ "$failures" -gt 0 ]; then

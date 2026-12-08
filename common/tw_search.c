@@ -34,7 +34,8 @@ const struct tw_settings_page tw_settings_pages[] = {
 		"winter decay time dust age cracks ruin jungle plants vines leaves "
 		"flowers moss butterflies gravity privacy falling matrix microslop "
 		"copilot ad commercial idle lock fps frames per second cpu usage "
-		"source code password resume",
+		"source code password resume frame rate limit battery power use "
+		"dim brightness performance efficiency cores",
 		"preferences-desktop-screensaver-symbolic" },
 	{ "sound", "Sound", "volume audio speakers headphones microphone mute",
 		"audio-speakers-symbolic" },
