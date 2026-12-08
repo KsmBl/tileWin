@@ -347,9 +347,15 @@ struct widget {
 	char *on_click, *on_middle_click, *on_right_click;
 	char *on_scroll_up, *on_scroll_down;
 	list_t *menu; // struct menu_item *, NULL if none
+	// the status icons widget this one is drawn in (an icon of it), else NULL
+	struct widget *parent;
 };
 
 const struct widget_impl *widget_impl_find(const char *type);
+/* The "widget <name>" block of the taskbar config being loaded, or NULL. */
+struct twconf_node *widget_block(struct panel *panel, const char *name);
+/* Sets the config widget_block looks in while widgets are made, NULL after. */
+void widget_block_root(struct twconf_node *root);
 struct widget *widget_create(struct panel *panel, const char *name,
 	struct twconf_node *conf);
 /* A widget whose own settings (desk, e.g. its desktop_widgets entry) come before conf. */
@@ -384,6 +390,7 @@ extern const struct widget_impl widget_workspaces;
 extern const struct widget_impl widget_title;
 extern const struct widget_impl widget_tray;
 extern const struct widget_impl widget_clock;
+extern const struct widget_impl widget_status;
 extern const struct widget_impl widget_volume;
 extern const struct widget_impl widget_battery;
 extern const struct widget_impl widget_network;

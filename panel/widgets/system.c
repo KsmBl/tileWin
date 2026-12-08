@@ -1,4 +1,5 @@
 #include <dirent.h>
+#include <math.h>
 #include <limits.h>
 #include <ifaddrs.h>
 #include <linux/input-event-codes.h>
@@ -17,6 +18,7 @@
 #include "tw_brightness.h"
 #include "tw_volume.h"
 #include "tw_disks.h"
+#include "tw_widgets.h"
 
 /*
  * System widgets read /proc and /sys directly at their configured interval
@@ -151,8 +153,13 @@ static char *format_text(const char *format, const char **values) {
 
 /* Windows 11: the network, Bluetooth, volume and battery icons open quick settings. */
 static bool opens_quick_settings(struct widget *w) {
-	return widget_conf_bool(w, "quick_settings",
-		tw_theme_bool(w->panel->theme, "panel.quick_settings", false));
+	bool theme = tw_theme_bool(w->panel->theme, "panel.quick_settings", false);
+	if (w->parent) {
+		// an icon of the status icons: what they say for all of them
+		const char *popup = widget_conf(w->parent, "popup", "theme");
+		return strcmp(popup, "one") == 0 ? true : strcmp(popup, "each") == 0 ? false : theme;
+	}
+	return widget_conf_bool(w, "quick_settings", theme);
 }
 
 static int glyph_size(struct render_ctx *ctx) {
@@ -2205,4 +2212,282 @@ const struct widget_impl widget_volume = {
 	.tooltip = volume_tooltip,
 	.set_active = volume_set_active,
 	.sample = volume_sample,
+};
+
+/* ================= status icons ================= */
+
+/*
+ * Network, Bluetooth, volume, battery (and brightness) in one widget: the
+ * icons it is to show, in their order ("show"), each a widget of its own inside
+ * it with the settings of its own block (widget battery { format ... }), which
+ * draws, tells and is clicked as on its own. "popup" says whether a click opens
+ * quick settings for all or the icon's own flyout (opens_quick_settings).
+ */
+struct status_data {
+	list_t *icons; // struct widget *, in the order shown
+};
+
+static void status_init(struct widget *w) {
+	struct status_data *d = calloc(1, sizeof(*d));
+	d->icons = create_list();
+	w->data = d;
+	const char *show = widget_conf(w, "show", TW_STATUS_SHOW);
+	char *copy = strdup(show), *save = NULL;
+	for (char *id = strtok_r(copy, " ,\t", &save); id; id = strtok_r(NULL, " ,\t", &save)) {
+		bool known = false;
+		for (size_t i = 0; i < tw_status_item_count; i++) {
+			known |= strcmp(tw_status_items[i].id, id) == 0;
+		}
+		for (int i = 0; known && i < d->icons->length; i++) {
+			known = strcmp(((struct widget *)d->icons->items[i])->name, id) != 0;
+		}
+		if (!known) {
+			continue; // not one of them, or twice
+		}
+		struct widget *icon = widget_create_with(w->panel, id, widget_block(w->panel, id),
+			w->desk);
+		if (icon) {
+			icon->parent = w;
+			list_add(d->icons, icon);
+		}
+	}
+	free(copy);
+}
+
+static void status_destroy(struct widget *w) {
+	struct status_data *d = w->data;
+	for (int i = 0; i < d->icons->length; i++) {
+		widget_destroy(d->icons->items[i]);
+	}
+	list_free(d->icons);
+	free(d);
+}
+
+static int status_measure(struct widget *w, struct render_ctx *ctx) {
+	struct status_data *d = w->data;
+	int width = 0;
+	for (int i = 0; i < d->icons->length; i++) {
+		struct widget *icon = d->icons->items[i];
+		width += icon->impl->measure ? icon->impl->measure(icon, ctx) : 0;
+	}
+	return width;
+}
+
+static void status_render(struct widget *w, struct render_ctx *ctx, struct pbox b) {
+	struct status_data *d = w->data;
+	int x = b.x;
+	for (int i = 0; i < d->icons->length; i++) {
+		struct widget *icon = d->icons->items[i];
+		int width = icon->impl->measure ? icon->impl->measure(icon, ctx) : 0;
+		if (width <= 0) {
+			continue; // no battery, no Bluetooth adapter
+		}
+		if (x + width > b.x + b.width) {
+			width = b.x + b.width - x;
+		}
+		icon->impl->render(icon, ctx, (struct pbox){ x, b.y, width, b.height });
+		x += width;
+	}
+}
+
+static void status_set_active(struct widget *w, bool active) {
+	struct status_data *d = w->data;
+	w->active = active;
+	for (int i = 0; i < d->icons->length; i++) {
+		struct widget *icon = d->icons->items[i];
+		icon->active = active;
+		if (icon->impl->set_active) {
+			icon->impl->set_active(icon, active);
+		}
+	}
+}
+
+static void status_state_changed(struct widget *w) {
+	struct status_data *d = w->data;
+	for (int i = 0; i < d->icons->length; i++) {
+		struct widget *icon = d->icons->items[i];
+		if (icon->impl->state_changed) {
+			icon->impl->state_changed(icon);
+		}
+	}
+}
+
+/* The icon of one of them as large as asked, in the state it is in. */
+static void status_icon(struct widget *icon, cairo_t *cr, double x, double y, double size,
+		uint32_t color) {
+	struct panel *panel = icon->panel;
+	const char *type = icon->impl->type;
+	if (strcmp(type, "network") == 0) {
+		struct net_state *s = ((struct poll_data *)icon->data)->state;
+		int bars = s->quality > 75 ? 4 : s->quality > 50 ? 3 : s->quality > 25 ? 2 : 1;
+		ti_network(panel, cr, x, y, size, s->connected ? bars : 0, s->wireless, s->connected,
+			color);
+	} else if (strcmp(type, "bluetooth") == 0) {
+		const char *device;
+		ti_bluetooth(panel, cr, x, y, size, bt_powered(), bluetooth_connected(&device) > 0,
+			color);
+	} else if (strcmp(type, "volume") == 0) {
+		struct volume_data *v = icon->data;
+		ti_speaker(panel, cr, x, y, size, v->volume, v->muted, color);
+	} else if (strcmp(type, "battery") == 0) {
+		struct battery_state *s = ((struct poll_data *)icon->data)->state;
+		ti_battery(panel, cr, x, y, size, s->capacity, strcmp(s->status, "Charging") == 0,
+			color);
+	} else if (strcmp(type, "brightness") == 0) {
+		ti_brightness(panel, cr, x, y, size, color);
+	}
+}
+
+static const char *status_name(struct widget *icon, const struct widget_sample *sample) {
+	const char *type = icon->impl->type;
+	if (strcmp(type, "network") == 0) {
+		struct net_state *s = ((struct poll_data *)icon->data)->state;
+		return s->connected && !s->wireless ? "Ethernet" : "Wi-Fi";
+	}
+	for (size_t i = 0; i < tw_status_item_count; i++) {
+		if (strcmp(tw_status_items[i].id, type) == 0) {
+			return strcmp(type, "bluetooth") == 0 ? "Bluetooth" : tw_status_items[i].title;
+		}
+	}
+	return type;
+}
+
+/* What a card says of an icon: the sample, in words for people (no "Wi-Fi Wi-Fi"). */
+static void status_words(struct widget *icon, struct widget_sample *sample) {
+	const char *type = icon->impl->type;
+	if (strcmp(type, "network") == 0) {
+		struct net_state *s = ((struct poll_data *)icon->data)->state;
+		if (s->connected && s->wireless) {
+			snprintf(sample->value, sizeof(sample->value), "%d%%", s->quality);
+		} else {
+			snprintf(sample->value, sizeof(sample->value), "%s", s->connected ? "Online" :
+				"Offline");
+		}
+		snprintf(sample->detail, sizeof(sample->detail), "%s", s->connected ? s->address : "");
+	} else if (strcmp(type, "battery") == 0) {
+		struct battery_state *s = ((struct poll_data *)icon->data)->state;
+		const char *status = s->status;
+		snprintf(sample->detail, sizeof(sample->detail), "%s",
+			strcmp(status, "Discharging") == 0 ? "On battery" :
+			strcmp(status, "Not charging") == 0 ? "Plugged in" : status);
+	}
+}
+
+/* On the desktop: a line for each icon (list), or big icons in a row (row). */
+static bool status_draw_gadget(struct widget *w, struct gadget_ctx *ctx,
+		const struct gadget_palette *pal) {
+	struct status_data *d = w->data;
+	const char *style = ctx->style ? ctx->style : "list";
+	bool row = strcmp(style, "row") == 0;
+	if (!row && strcmp(style, "list") != 0) {
+		return false;
+	}
+	cairo_t *cr = ctx->cairo;
+	double sc = ctx->scale, pad = 12 * sc;
+	char font[224], bold[224], small[224];
+	double text = 13 * sc;
+	snprintf(font, sizeof(font), "%s %dpx", pal->family, (int)(text + 0.5));
+	snprintf(bold, sizeof(bold), "%s Bold %dpx", pal->family, (int)(text + 0.5));
+	snprintf(small, sizeof(small), "%s %dpx", pal->family, (int)(text * 0.85 + 0.5));
+	// the icons there are something to show of: a computer without a battery has none
+	struct widget *shown[8];
+	struct widget_sample samples[8];
+	int n = 0;
+	for (int i = 0; i < d->icons->length && n < 8; i++) {
+		struct widget *icon = d->icons->items[i];
+		samples[n] = (struct widget_sample){ .percent = -1 };
+		if (icon->impl->sample && icon->impl->sample(icon, &samples[n])) {
+			status_words(icon, &samples[n]);
+			shown[n++] = icon;
+		}
+	}
+	if (n == 0) {
+		pd_text(cr, font, "Nothing to show", pad, 0, ctx->width - 2 * pad, ctx->height,
+			pal->dim, PD_CENTER);
+		return true;
+	}
+	uint32_t hover_bg = pal->dark ? 0xffffff1a : 0x00000012;
+	if (row) {
+		// a column each: the icon, what it is at, its name
+		double cw = (ctx->width - 2 * pad) / n, icon = fmin(cw * 0.42, ctx->height * 0.36);
+		for (int i = 0; i < n; i++) {
+			double x = pad + i * cw;
+			struct pbox b = { (int)x, 0, (int)cw, (int)ctx->height };
+			if (ctx->pointer && pbox_contains(&b, ctx->px, ctx->py)) {
+				cairo_new_path(cr);
+				pd_rounded(cr, x + 2 * sc, 4 * sc, cw - 4 * sc, ctx->height - 8 * sc, 6 * sc);
+				pd_color(cr, hover_bg);
+				cairo_fill(cr);
+			}
+			double top = (ctx->height - icon - text * 2.6) / 2;
+			status_icon(shown[i], cr, x + (cw - icon) / 2, top, icon, pal->fg);
+			pd_text(cr, bold, samples[i].value, x, top + icon + 2 * sc, cw, text * 1.4, pal->fg,
+				PD_CENTER);
+			pd_text(cr, small, status_name(shown[i], &samples[i]), x, top + icon + text * 1.4,
+				cw, text * 1.2, pal->dim, PD_CENTER);
+			if (ctx->surface) {
+				psurface_add_hotspot(ctx->surface, b.x, b.y, b.width, b.height, shown[i], 0, 0,
+					NULL);
+			}
+		}
+		return true;
+	}
+	// a line each: the icon, its name and what more there is to say, the value at the right
+	double line = fmin((ctx->height - 2 * pad) / n, text * 3.2);
+	double y = (ctx->height - line * n) / 2;
+	double icon = fmin(line * 0.62, text * 1.9);
+	for (int i = 0; i < n; i++) {
+		struct pbox b = { (int)(pad / 2), (int)y, (int)(ctx->width - pad), (int)line };
+		if (ctx->pointer && pbox_contains(&b, ctx->px, ctx->py)) {
+			cairo_new_path(cr);
+			pd_rounded(cr, b.x, b.y, b.width, b.height, 6 * sc);
+			pd_color(cr, hover_bg);
+			cairo_fill(cr);
+		}
+		status_icon(shown[i], cr, pad, y + (line - icon) / 2, icon, pal->fg);
+		double tx = pad + icon + 10 * sc;
+		int vw = 0;
+		pd_text_size(cr, bold, samples[i].value, &vw, NULL);
+		double room = ctx->width - pad - tx - vw - 8 * sc;
+		const char *name = status_name(shown[i], &samples[i]);
+		if (samples[i].detail[0] && line >= text * 2.4) {
+			pd_text(cr, font, name, tx, y + line / 2 - text * 1.25, room, text * 1.3, pal->fg,
+				PD_LEFT);
+			pd_text(cr, small, samples[i].detail, tx, y + line / 2, room, text * 1.2, pal->dim,
+				PD_LEFT);
+		} else {
+			pd_text(cr, font, name, tx, y, room, line, pal->fg, PD_LEFT);
+		}
+		pd_text(cr, bold, samples[i].value, ctx->width - pad - vw, y, vw, line, pal->fg,
+			PD_LEFT);
+		if (ctx->surface) {
+			psurface_add_hotspot(ctx->surface, b.x, b.y, b.width, b.height, shown[i], 0, 0, NULL);
+		}
+		y += line;
+	}
+	return true;
+}
+
+static bool status_sample(struct widget *w, struct widget_sample *out) {
+	struct status_data *d = w->data;
+	// the "tile" look and the like: what the first icon there is says
+	for (int i = 0; i < d->icons->length; i++) {
+		struct widget *icon = d->icons->items[i];
+		if (icon->impl->sample && icon->impl->sample(icon, out)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+const struct widget_impl widget_status = {
+	.type = "status",
+	.init = status_init,
+	.destroy = status_destroy,
+	.measure = status_measure,
+	.render = status_render,
+	.set_active = status_set_active,
+	.state_changed = status_state_changed,
+	.sample = status_sample,
+	.draw_gadget = status_draw_gadget,
 };

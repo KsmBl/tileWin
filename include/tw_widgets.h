@@ -40,6 +40,19 @@ struct tw_widget_info {
 	const struct tw_widget_style *styles;
 };
 
+/*
+ * The icons the status icons widget (status) can show, in the order "show"
+ * lists them (widget status { show network volume battery }), and the popup a
+ * click opens: one (quick settings for all), each (the icon's own flyout) or
+ * theme (as the theme has it, panel.quick_settings).
+ */
+struct tw_status_item {
+	const char *id, *title;
+};
+extern const struct tw_status_item tw_status_items[];
+extern const size_t tw_status_item_count;
+#define TW_STATUS_SHOW "network bluetooth volume battery"
+
 extern const struct tw_widget_info tw_widgets[];
 extern const size_t tw_widget_count;
 

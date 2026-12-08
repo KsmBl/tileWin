@@ -826,9 +826,10 @@ static GtkWidget *add_switch_row(struct settings *s, GtkWidget *list, const char
 static GtkWidget *add_option_row(struct settings *s, GtkWidget *list, const char *widget,
 		const struct tw_widget_option *opt, bool desktop) {
 	char *row_type = widget_type_of(widget);
-	bool own_editor = (strcmp(row_type, "agents") == 0 || strcmp(row_type, "claude") == 0 ||
+	bool own_editor = ((strcmp(row_type, "agents") == 0 || strcmp(row_type, "claude") == 0 ||
 		strcmp(row_type, "codex") == 0) && (strcmp(opt->key, "show") == 0 ||
-		strcmp(opt->key, "accounts") == 0);
+		strcmp(opt->key, "accounts") == 0)) ||
+		(strcmp(row_type, "status") == 0 && strcmp(opt->key, "show") == 0);
 	g_free(row_type);
 	if (own_editor) {
 		return NULL; // ticked and sorted in a group of its own
@@ -954,6 +955,10 @@ struct show_editor {
 	struct settings *s;
 	char *widget;
 	bool desktop;
+	// the items it offers: ids and what the settings call them; the default
+	const char *const *ids, *const *titles;
+	size_t count;
+	const char *defaults;
 	GPtrArray *order;   // item ids, all of them: the ticked ones first
 	GHashTable *ticked; // id -> id
 	GtkWidget *list;
@@ -962,7 +967,20 @@ struct show_editor {
 };
 
 static const char *show_default(struct show_editor *e) {
-	return e->desktop ? TW_CLAUDE_SHOW_DESKTOP : TW_CLAUDE_SHOW_TASKBAR;
+	return e->defaults;
+}
+
+/* The item of that id, as the editor's own string (compared by pointer), or NULL. */
+static const char *show_find(struct show_editor *e, const char *id, const char **title) {
+	for (size_t i = 0; i < e->count; i++) {
+		if (strcmp(e->ids[i], id) == 0) {
+			if (title) {
+				*title = e->titles[i];
+			}
+			return e->ids[i];
+		}
+	}
+	return NULL;
 }
 
 static char *show_current(struct show_editor *e) {
@@ -981,16 +999,16 @@ static void show_load(struct show_editor *e, const char *show) {
 	g_hash_table_remove_all(e->ticked);
 	char **ids = g_strsplit_set(show ? show : "", " ,\t", -1);
 	for (int i = 0; ids[i]; i++) {
-		const struct tw_claude_item *item = tw_claude_item_find(ids[i]);
-		if (item && !g_hash_table_contains(e->ticked, item->id)) {
-			g_ptr_array_add(e->order, (gpointer)item->id);
-			g_hash_table_add(e->ticked, (gpointer)item->id);
+		const char *id = show_find(e, ids[i], NULL);
+		if (id && !g_hash_table_contains(e->ticked, id)) {
+			g_ptr_array_add(e->order, (gpointer)id);
+			g_hash_table_add(e->ticked, (gpointer)id);
 		}
 	}
 	g_strfreev(ids);
-	for (size_t i = 0; i < tw_claude_item_count; i++) {
-		if (!g_hash_table_contains(e->ticked, tw_claude_items[i].id)) {
-			g_ptr_array_add(e->order, (gpointer)tw_claude_items[i].id);
+	for (size_t i = 0; i < e->count; i++) {
+		if (!g_hash_table_contains(e->ticked, e->ids[i])) {
+			g_ptr_array_add(e->order, (gpointer)e->ids[i]);
 		}
 	}
 }
@@ -1082,9 +1100,10 @@ static void show_rebuild(struct show_editor *e) {
 	guint ticked = g_hash_table_size(e->ticked);
 	for (guint i = 0; i < e->order->len; i++) {
 		const char *id = e->order->pdata[i];
-		const struct tw_claude_item *item = tw_claude_item_find(id);
+		const char *title = id;
+		show_find(e, id, &title);
 		bool on = g_hash_table_contains(e->ticked, id);
-		GtkWidget *check = gtk_check_button_new_with_label(item->title);
+		GtkWidget *check = gtk_check_button_new_with_label(title);
 		gtk_check_button_set_active(GTK_CHECK_BUTTON(check), on);
 		gtk_widget_set_hexpand(check, TRUE);
 		g_object_set_data(G_OBJECT(check), "item", (gpointer)id);
@@ -1112,12 +1131,17 @@ static void show_editor_free(gpointer data) {
 	g_free(e);
 }
 
-static GtkWidget *show_editor_attach(struct settings *s, GtkWidget *content,
-		const char *widget, bool desktop) {
+static GtkWidget *show_editor_new(struct settings *s, GtkWidget *content, const char *widget,
+		bool desktop, const char *const *ids, const char *const *titles, size_t count,
+		const char *defaults, const char *title, const char *hint) {
 	struct show_editor *e = g_new0(struct show_editor, 1);
 	e->s = s;
 	e->widget = g_strdup(widget);
 	e->desktop = desktop;
+	e->ids = ids;
+	e->titles = titles;
+	e->count = count;
+	e->defaults = defaults;
 	e->order = g_ptr_array_new();
 	e->ticked = g_hash_table_new(g_str_hash, g_str_equal);
 	struct cstmt *block = desktop ? widget_desktop_entry(s, widget) :
@@ -1126,13 +1150,41 @@ static GtkWidget *show_editor_attach(struct settings *s, GtkWidget *content,
 	show_load(e, value && *value ? value : show_default(e));
 	g_free(value);
 
-	GtkWidget *group = ui_group(content, desktop ? "What it shows on the desktop" :
-		"What it shows on the taskbar", "Ticked ones are shown, in this order. The time "
-		"left is how long a limit lasts at the pace it is used at.");
+	GtkWidget *group = ui_group(content, title, hint);
 	e->list = group;
 	g_object_set_data_full(G_OBJECT(e->list), "editor", e, show_editor_free);
 	show_rebuild(e);
 	return group;
+}
+
+/* What the AI agent usage widget shows. */
+static GtkWidget *show_editor_attach(struct settings *s, GtkWidget *content,
+		const char *widget, bool desktop) {
+	static const char *ids[32], *titles[32];
+	for (size_t i = 0; i < tw_claude_item_count && i < G_N_ELEMENTS(ids); i++) {
+		ids[i] = tw_claude_items[i].id;
+		titles[i] = tw_claude_items[i].title;
+	}
+	return show_editor_new(s, content, widget, desktop, ids, titles,
+		MIN(tw_claude_item_count, G_N_ELEMENTS(ids)),
+		desktop ? TW_CLAUDE_SHOW_DESKTOP : TW_CLAUDE_SHOW_TASKBAR,
+		desktop ? "What it shows on the desktop" : "What it shows on the taskbar",
+		"Ticked ones are shown, in this order. The time left is how long a limit lasts at "
+		"the pace it is used at.");
+}
+
+/* The icons of the status icons widget: which, in their order; the same in both places. */
+static GtkWidget *status_editor_attach(struct settings *s, GtkWidget *content,
+		const char *widget) {
+	static const char *ids[8], *titles[8];
+	for (size_t i = 0; i < tw_status_item_count && i < G_N_ELEMENTS(ids); i++) {
+		ids[i] = tw_status_items[i].id;
+		titles[i] = tw_status_items[i].title;
+	}
+	return show_editor_new(s, content, widget, false, ids, titles,
+		MIN(tw_status_item_count, G_N_ELEMENTS(ids)), TW_STATUS_SHOW, "Icons",
+		"Ticked ones are shown, in this order; the arrows move them. One with nothing to "
+		"show (no battery, no Bluetooth adapter) leaves no gap.");
 }
 
 /* ---------- the accounts of the AI agent usage widget ---------- */
@@ -1931,6 +1983,9 @@ void widget_dialog_open(struct settings *s, const char *name, bool desktop) {
 		for (const struct tw_widget_option *opt = own_look; opt->key; opt++) {
 			add_option_row(s, look, name, opt, desktop);
 		}
+	}
+	if (strcmp(type, "status") == 0) {
+		status_editor_attach(s, content, name);
 	}
 	bool quick = strcmp(type, "quicklaunch") == 0;
 	bool any = !agents && info && info->options && info->options->key;

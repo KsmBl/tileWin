@@ -127,6 +127,9 @@ void panel_set_dirty(struct panel *p) {
 }
 
 void widget_set_dirty(struct widget *w) {
+	while (w->parent) {
+		w = w->parent; // an icon of the status icons: shown where they are
+	}
 	// a widget on the desktop is a copy of its own: only its cards change
 	if (w->desk) {
 		deskwidgets_widget_dirty(w);

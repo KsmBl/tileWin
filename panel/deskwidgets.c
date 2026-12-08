@@ -1024,7 +1024,9 @@ void deskwidgets_load(struct panel *panel, struct panel_config *config) {
 				def = child;
 			}
 		}
+		widget_block_root(config->root);
 		struct widget *w = widget_create_with(panel, name, def, entry);
+		widget_block_root(NULL);
 		if (!w) {
 			sway_log(SWAY_ERROR, "Unknown desktop widget '%s'", name);
 			continue;

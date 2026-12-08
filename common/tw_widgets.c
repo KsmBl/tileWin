@@ -499,6 +499,31 @@ static const struct tw_widget_style styles_clock[] = {
 	{ 0 },
 };
 
+const struct tw_status_item tw_status_items[] = {
+	{ "network", "Network (Wi-Fi or cable)" },
+	{ "bluetooth", "Bluetooth" },
+	{ "volume", "Volume" },
+	{ "battery", "Battery" },
+	{ "brightness", "Brightness" },
+};
+const size_t tw_status_item_count = sizeof(tw_status_items) / sizeof(tw_status_items[0]);
+
+static const char *const choice_status_popup[] = { "one", "each", NULL };
+static const struct tw_widget_option opts_status[] = {
+	// "show" has an editor of its own in the settings: ticked and in order
+	{ "show", "Icons", "Which, in this order: network bluetooth volume battery brightness",
+		NULL },
+	{ "popup", "A click opens", "One popup for all of them (quick settings), a popup for "
+		"each icon, or what the theme does", choice_status_popup },
+	{ 0 },
+};
+static const struct tw_widget_style styles_status[] = {
+	{ "list", "A line for each", 3, 2 },
+	{ "row", "Big icons in a row", 3, 1 },
+	{ "compact", "Like on the taskbar", 0, 1 },
+	{ 0 },
+};
+
 #define BOTH (TW_WIDGET_TASKBAR | TW_WIDGET_DESKTOP)
 #define STATUS (BOTH | TW_WIDGET_STATUS)
 
@@ -517,6 +542,9 @@ const struct tw_widget_info tw_widgets[] = {
 	{ "tray", "System tray", "Icons of background apps", STATUS, opts_none, styles_plain },
 	{ "keyboard", "Keyboard layout", "Current layout, click to pick another",
 		STATUS, opts_none, styles_plain },
+	{ "status", "Status icons", "Network, Bluetooth, volume and battery in one: which, in "
+		"what order, and one popup for all of them or one for each", STATUS, opts_status,
+		styles_status },
 	{ "volume", "Volume", "Speaker volume", STATUS, opts_volume, styles_level },
 	{ "network", "Network", "Connection status", STATUS, opts_network, styles_level },
 	{ "bluetooth", "Bluetooth", "On or off and what is connected; shows only with an adapter",
@@ -622,6 +650,10 @@ const char *tw_widget_choice_label(const char *key, const char *choice) {
 		const char *key, *choice, *label;
 	} labels[] = {
 		// NULL: the default
+		{ "popup", NULL, "What the theme does" },
+		{ "popup", "theme", "What the theme does" },
+		{ "popup", "one", "One popup for all (quick settings)" },
+		{ "popup", "each", "A popup for each icon" },
 		{ "labels", "long", "Long" },
 		{ "labels", "short", "Short" },
 		{ "labels", "none", "None" },

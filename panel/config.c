@@ -313,6 +313,27 @@ static bool layout_has(struct layout_config *layout, const char *name) {
 	return false;
 }
 
+// the config whose widgets are being made: the panel's own is the one before
+static struct twconf_node *loading_root;
+
+void widget_block_root(struct twconf_node *root) {
+	loading_root = root;
+}
+
+struct twconf_node *widget_block(struct panel *panel, const char *name) {
+	struct twconf_node *root = loading_root ? loading_root :
+		panel->config ? panel->config->root : NULL;
+	struct twconf_node *def = NULL;
+	for (int j = 0; root && j < twconf_count(root); j++) {
+		struct twconf_node *child = twconf_at(root, j);
+		if (strcmp(child->name, "widget") == 0 && child->argc >= 1 &&
+				strcmp(child->argv[0], name) == 0) {
+			def = child;
+		}
+	}
+	return def;
+}
+
 /* The widget of that name, made with its "widget" block the first time. */
 static struct widget *widget_for_name(struct panel *panel, struct panel_config *config,
 		const char *name) {
@@ -330,7 +351,9 @@ static struct widget *widget_for_name(struct panel *panel, struct panel_config *
 			def = child;
 		}
 	}
+	loading_root = config->root;
 	struct widget *found = widget_create(panel, name, def);
+	loading_root = NULL;
 	if (!found) {
 		sway_log(SWAY_ERROR, "Unknown widget '%s' in taskbar config", name);
 		return NULL;
@@ -660,7 +683,7 @@ void panel_config_free(struct panel_config *config) {
 
 static const struct widget_impl *impls[] = {
 	&widget_start, &widget_taskbar, &widget_quicklaunch, &widget_workspaces,
-	&widget_title, &widget_tray, &widget_clock, &widget_volume, &widget_battery,
+	&widget_title, &widget_tray, &widget_clock, &widget_status, &widget_volume, &widget_battery,
 	&widget_network, &widget_bluetooth, &widget_cpu, &widget_memory, &widget_disk, &widget_gpu,
 	&widget_net, &widget_storage, &widget_power, &widget_brightness,
 	&widget_keyboard, &widget_modeswitch, &widget_showdesktop, &widget_search,
