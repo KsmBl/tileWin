@@ -1,5 +1,10 @@
 #!/bin/sh
-# The check the updates widget starts on its own ("tilewin-updates check")
+# The checks for system updates the taskbar starts on its own, with no updates
+# widget placed (panel/updates_auto.c):
+#  - with updates_check no in taskbar.conf, none is started; taken out, one is,
+#    with the notification (updates_notify yes, the default);
+#  - with updates_notify no, the check after it is --quiet;
+#  - "tilewin-updates check"
 # runs with SIGCHLD and SIGPIPE at their defaults, not ignored as in the
 # taskbar: an ignored SIGCHLD stays so across exec, and pacman then gets no
 # exit status from its own download step, so every check failed with "Cannot
@@ -60,14 +65,20 @@ cat > "$work/bin/tilewin-updates" <<EOS
 #!/bin/sh
 sed -n 's/^SigIgn:[[:space:]]*//p' /proc/self/status > '$work/started.new'
 mv '$work/started.new' '$work/started'
+echo "\$*" >> '$work/args'
 mkdir -p '$XDG_STATE_HOME/tileWin/updates'
-printf '%s\n' state=idle manager=pacman count=0 "checked=\$(date +%s)" \
+printf '%s\n' state=idle manager=pacman count=0 "checked=\$(cat '$work/checked-at' 2>/dev/null || date +%s)" \
 	> '$XDG_STATE_HOME/tileWin/updates/status'
 EOS
 chmod +x "$work/bin/tilewin-updates"
 export PATH="$work/bin:$PATH"
 
-cp "$source_dir/config/taskbar.conf" "$XDG_CONFIG_HOME/tileWin/taskbar.conf"
+# no updates widget anywhere: the taskbar checks all the same
+conf=$XDG_CONFIG_HOME/tileWin/taskbar.conf
+sed 's/ updates / /' "$source_dir/config/taskbar.conf" > "$conf"
+grep -qw updates "$conf" && grep -v '^#' "$conf" | grep -qw updates &&
+	{ echo "the updates widget is still in the test's taskbar.conf"; exit 1; }
+echo "updates_check no" >> "$conf"
 cat > "$work/tilewin.conf" <<EOT
 wallpaper solid #204070
 session_restore no
@@ -85,14 +96,32 @@ if ! wait_for_file 15 "$work/display"; then
 	exit 1
 fi
 
+sleep 6
+[ -e "$work/started" ] && fail "a check was started with updates_check no"
+sed -i '/^updates_check no$/d' "$conf" # as the settings page writes it: the key gone
+
 if wait_for_file 20 "$work/started"; then
 	read -r ignored < "$work/started"
 	mask=$((0x$ignored))
 	# SIGPIPE is 13, SIGCHLD 17: bits 12 and 16 of the mask
 	[ $((mask & (1 << 16))) -eq 0 ] || fail "the check was started with SIGCHLD ignored ($ignored)"
 	[ $((mask & (1 << 12))) -eq 0 ] || fail "the check was started with SIGPIPE ignored ($ignored)"
+	grep -q -- --quiet "$work/args" && fail "the check was quiet with updates_notify at its default"
 else
-	fail "the updates widget never started a check"
+	fail "the taskbar never started a check without the widget"
+fi
+
+# notifying off, and the last check long ago: the next one is quiet
+echo "updates_notify no" >> "$conf"
+sleep 2
+rm -f "$work/started"
+printf '%s\n' state=idle manager=pacman count=0 "checked=$(( $(date +%s) - 7 * 3600 ))" \
+	> "$XDG_STATE_HOME/tileWin/updates/status"
+date +%s > "$work/checked-at"
+if wait_for_file 15 "$work/started"; then
+	tail -n 1 "$work/args" | grep -q -- --quiet || fail "with updates_notify no the check was not quiet"
+else
+	fail "a check older than 6 hours was not done again"
 fi
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"

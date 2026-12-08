@@ -7,18 +7,15 @@
  *   widget updates {
  *       text full|short|none   # "12 updates", "12", the arrow alone
  *       hide_none yes|no       # nothing on the taskbar while all is up to date
- *       interval 6             # hours between checks
- *       notify yes|no          # a notification of updates not seen before
  *   }
  *
- * tilewin-updates does the work and writes its state to
- * ~/.local/state/tileWin/updates, which the widget reads every few seconds: it
- * only starts "tilewin-updates check" when the last check is older than the
- * interval (a check that failed: after a quarter of an hour), the first time a
- * minute and a half after the taskbar started, so
- * that logging in is not slowed down. A click opens a flyout with the updates,
+ * The widget is a view of the System updates page of the settings: when to
+ * check and whether to install by themselves is set there, and the taskbar
+ * checks on its own (updates_auto.c), placed widget or not. tilewin-updates
+ * does the work and writes its state to ~/.local/state/tileWin/updates, which
+ * the widget reads every few seconds. A click opens a flyout with the updates,
  * Install updates (through pkexec: the password is asked), Check now and
- * Clean up (the package cache), and the weekly clean-up.
+ * Clean up (the package cache), the weekly clean-up, and the settings page.
  *
  * On the desktop the style "list" draws the sign, what goes on, a bar while
  * the updates are installed and a line for each update with its new version.
@@ -49,14 +46,10 @@
 #include "tw_theme.h"
 
 #define READ_MS 3000
-#define FIRST_CHECK_S 90
-#define ERROR_RETRY_S (15 * 60) // a failed check tried again after this long
 
 struct updates_state {
 	struct updates_view view;
 	struct loop_timer *timer;
-	time_t started;
-	pid_t pid;          // a check this widget started, until it ends
 	struct timespec mtime; // of the status file read last
 	struct timespec list_mtime;
 	char boot_id[64];
@@ -216,6 +209,8 @@ static void read_status(struct updates_state *u) {
 	}
 	free(line);
 	fclose(f);
+	const char *flag = getenv("TILEWIN_UPDATES_AUTO_FLAG");
+	v->auto_install = access(flag && *flag ? flag : "/etc/tilewin/updates-auto", F_OK) == 0;
 	// an installation that wants a restart: until the computer has restarted
 	v->restart = restart_boot[0] && strcmp(restart_boot, u->boot_id) == 0;
 }
@@ -246,33 +241,6 @@ static bool reload(struct widget *w, bool force) {
 	return false;
 }
 
-/* "tilewin-updates check" in the background; it writes what it finds. */
-static void start_check(struct widget *w) {
-	struct updates_state *u = w->data;
-	if (u->pid > 0) {
-		return;
-	}
-	bool quiet = strcmp(widget_conf(w, "notify", "yes"), "no") == 0;
-	pid_t pid = vfork(); // the taskbar is not copied for an exec (see proc_run)
-	if (pid == 0) {
-		setsid();
-		int null = open("/dev/null", O_RDWR);
-		if (null >= 0) {
-			dup2(null, STDIN_FILENO);
-			dup2(null, STDOUT_FILENO);
-			dup2(null, STDERR_FILENO);
-			close(null);
-		}
-		proc_child_signals(); // see there: pacman fails with SIGCHLD ignored
-		execlp("tilewin-updates", "tilewin-updates", "check", quiet ? "--quiet" : NULL,
-			(char *)NULL);
-		_exit(127);
-	}
-	if (pid > 0) {
-		u->pid = pid;
-	}
-}
-
 static void tick(void *data) {
 	struct widget *w = data;
 	struct updates_state *u = w->data;
@@ -280,26 +248,9 @@ static void tick(void *data) {
 	if (!w->active) {
 		return;
 	}
-	if (u->pid > 0 && waitpid(u->pid, NULL, WNOHANG) != 0) {
-		u->pid = 0;
-	}
 	struct updates_view before = u->view;
 	bool list = reload(w, false);
 	const struct updates_view *v = &u->view;
-	time_t now = time(NULL);
-	int hours = atoi(widget_conf(w, "interval", "6"));
-	hours = hours < 1 ? 1 : hours > 168 ? 168 : hours;
-	// tests start the taskbar with a state of their own: no check of this computer,
-	// unless one asks for the first check that many seconds after the start
-	const char *first = getenv("TILEWIN_UPDATES_FIRST_CHECK_S");
-	bool tests = getenv("TILEWIN_NO_APP_TWEAKS") != NULL && !first;
-	long first_s = first ? atol(first) : FIRST_CHECK_S;
-	// a check that failed (the network away, a mirror down) is tried again soon
-	long every = v->state == UPDATES_ERROR ? (hours * 3600L < ERROR_RETRY_S ? hours * 3600L : ERROR_RETRY_S) : hours * 3600L;
-	if (!tests && !busy(v) && now - u->started >= first_s &&
-			(v->checked == 0 || now - v->checked >= every)) {
-		start_check(w);
-	}
 	if (list || before.state != v->state || before.count != v->count ||
 			before.done != v->done || before.total != v->total ||
 			before.restart != v->restart || before.checked != v->checked ||
@@ -677,7 +628,6 @@ static void updates_set_active(struct widget *w, bool active) {
 static void updates_init(struct widget *w) {
 	struct updates_state *u = calloc(1, sizeof(struct updates_state));
 	w->data = u;
-	u->started = time(NULL);
 	read_boot_id(u->boot_id, sizeof(u->boot_id));
 	reload(w, true);
 }
@@ -686,9 +636,6 @@ static void updates_destroy(struct widget *w) {
 	struct updates_state *u = w->data;
 	if (u->timer) {
 		loop_remove_timer(w->panel->loop, u->timer);
-	}
-	if (u->pid > 0) {
-		waitpid(u->pid, NULL, WNOHANG);
 	}
 	free_list(&u->view);
 	free(u);

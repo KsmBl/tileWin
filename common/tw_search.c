@@ -84,6 +84,9 @@ const struct tw_settings_page tw_settings_pages[] = {
 		"threads underclock throttle slow down cooler quieter fan heat battery turbo boost "
 		"performance efficient p-core e-core",
 		"computer-symbolic" },
+	{ "updates", "System updates", "update updates upgrade packages package manager pacman apt "
+		"dnf install automatic auto check notify cache clean paccache restart software",
+		"software-update-available-symbolic" },
 	{ "kernel", "Kernel", "linux kernel build compile version latest longterm live patching "
 		"livepatch kpatch kexec load boot grub uki efi modules drivers "
 		"compression zstd xz lz4 gzip lzo localmodconfig",

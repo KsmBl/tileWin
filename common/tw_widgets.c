@@ -110,11 +110,8 @@ static const struct tw_widget_option kernel_desktop_look[] = {
 	{ 0 },
 };
 
-static const char *const choice_updates_interval[] = { "1", "3", "6", "12", "24", "168", NULL };
+/* When to check and whether to install by themselves: the System updates page */
 static const struct tw_widget_option opts_updates[] = {
-	{ "interval", "Check every", "Hours between checks, 6 by default", choice_updates_interval },
-	{ "notify", "Notify", "A notification when updates are there that were not seen before",
-		choice_yes_no },
 	{ "ok_fg", "Color when up to date", "e.g. #8a8a8a (grey) by default", NULL },
 	{ "warning_fg", "Color of a waiting restart", "e.g. #e8952a by default", NULL },
 	{ "critical_fg", "Color of a failure", "e.g. #d83b3b by default", NULL },
@@ -649,14 +646,6 @@ const char *tw_widget_choice_label(const char *key, const char *choice) {
 		{ "history_days", "90", "90 days" },
 		{ "history_days", "180", "Half a year" },
 		{ "history_days", "365", "A year" },
-		// the updates' checks (no other interval has choices: theirs are seconds)
-		{ "interval", NULL, "Every 6 hours" },
-		{ "interval", "1", "Every hour" },
-		{ "interval", "3", "Every 3 hours" },
-		{ "interval", "6", "Every 6 hours" },
-		{ "interval", "12", "Every 12 hours" },
-		{ "interval", "24", "Once a day" },
-		{ "interval", "168", "Once a week" },
 	};
 	// sizes in pixels
 	static char px[32];

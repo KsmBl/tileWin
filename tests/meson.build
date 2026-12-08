@@ -986,7 +986,7 @@ test(
 test(
 	'updates-tools',
 	find_program('updates_tools.sh'),
-	args: [tilewin_updates, tilewin_updates_root],
+	args: [tilewin_updates, tilewin_updates_root, tilewin_updates_auto],
 	suite: 'unit',
 	timeout: 60,
 )

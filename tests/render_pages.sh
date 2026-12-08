@@ -38,7 +38,7 @@ if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
 fi
 
 # every page of the settings app (the pages[] of settings/main.c), once
-all_pages="theme wallpaper desktop animations windows appwindows screen screensaver sound datetime bluetooth network dns taskbar startmenu launcher keyboard mouse apps account login backup kernel devices about"
+all_pages="theme wallpaper desktop animations windows appwindows screen screensaver sound datetime bluetooth network dns taskbar startmenu launcher keyboard mouse apps account login backup updates kernel devices about"
 pages=
 index=0
 for page in $all_pages; do

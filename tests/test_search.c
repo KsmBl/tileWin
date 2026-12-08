@@ -90,6 +90,8 @@ int main(void) {
 	check_page("wallp", "wallpaper");
 	check_page("Sound", "sound");
 	check_page("resolution", "screen");
+	check_page("pacman", "updates");
+	check_page("system updates", "updates");
 	check_page("x", NULL);
 	check_page("no such setting", NULL);
 

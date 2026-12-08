@@ -13,4 +13,17 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">@libexecdir@/tilewin-updates-root</annotate>
   </action>
+  <!-- installing them by themselves: never asks; org.tilewin.updates-auto.rules
+       lets administrators at the computer, and tilewin-updates-auto does
+       nothing while it is switched off -->
+  <action id="org.tilewin.updates.auto">
+    <description>Install system updates by themselves</description>
+    <message>Installing the updates by themselves is not allowed here</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>no</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@libexecdir@/tilewin-updates-auto</annotate>
+  </action>
 </policyconfig>

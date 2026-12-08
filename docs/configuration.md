@@ -165,7 +165,7 @@ menu taskbar {
 | `gpu` | Load of a graphics card: `device card0`, or `command <cmd>` for cards that report nothing in `/sys` (e.g. `nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits`), `format "GPU {usage}%"`, `interval`; click for a flyout with the load of the last minute, video memory, temperature, power and clock where the card tells them (from `nvidia-smi` for cards that tell `/sys` nothing) |
 | `net` | What goes through a network interface: `device wlan0` (the busiest one by default), `format "↓ {down} ↑ {up}"` with `{down}`, `{up}`, `{total}` and `{device}`, `max_rate <KiB/s>` for the scale of the chart (default 12500), `interval`; click for a flyout with down and up over the last minute, each connection with its address, and what went in and out since they came up |
 | `storage` | How full a file system is: `path /home` (default `/`), `format "{path} {used_percent}%"` with `{used}`, `{free}` and `{total}` in GiB, `interval`; click for every drive with how full it is (clicking one opens it) |
-| `updates` | The system updates: `interval 6` (hours between checks), `notify yes\|no` (a notification of updates not seen before), `text full\|short\|none`, `hide_none yes\|no` (nothing while all is up to date), `ok_fg`, `warning_fg`, `critical_fg`; on the desktop the style `list` (a line for each update) with `text_size`; click for the updates, Install updates, Check now and Clean up |
+| `updates` | The system updates (when they are checked and installed: the keys `updates_*` below, the System updates page): `text full\|short\|none`, `hide_none yes\|no` (nothing while all is up to date), `ok_fg`, `warning_fg`, `critical_fg`; on the desktop the style `list` (a line for each update) with `text_size`; click for the updates, Install updates, Check now and Clean up |
 | `power` | Watts the computer is drawing: `device BAT0`, `format "{watts} W"`, `max_watts` for the scale (default 60), `interval`; click for a flyout with the draw of the last minute and the battery: charge, state, energy, time left, health and charge cycles (RAPL measures the processor where there is no battery) |
 | `disk` | A round LED that lights up while the disks are busy, like the drive lamp of a PC; while they are idle it stays a dark lens. `devices nvme0n1` picks the disk it watches (empty watches every whole disk, no partitions; several names separated by spaces also work). The settings app offers the disks of the machine in a dropdown, with their model and size. `threshold <KiB/s>` before it lights up (default 50), `interval` (default 1), `format "{rate}"` (`{rate}` is e.g. `1.2 MB/s`, `{kbps}` the plain number; empty shows only the lamp). Themes color the lit lamp with `disk { active_fg }`; click for a flyout with reading and writing over the last minute, each disk and what was read and written since the computer started |
 
@@ -210,6 +210,12 @@ desktop_widgets {
 The size of the cells is `desktop_icon_width` and `desktop_icon_height`, so bigger cells make the widgets bigger too. Any option of the widget itself can be given here too and then only applies on the desktop. A widget can be on the desktop more than once under names of its own (`clock:digital`, `cpu:2`). A right click on a card without a menu of its own offers **Put back in its place** and the settings.
 
 All styles and their sizes are listed with the widgets in `common/tw_widgets.c`; `panel/gadgets.c` draws them.
+
+**System updates** (the System updates page of the settings): the taskbar checks for them itself, whether the `updates` widget is placed or not.
+- `updates_check yes|no`: look for updates by itself (default `yes`).
+- `updates_check_every 6`: hours between checks, 1 to 168; a failed check is tried again after a quarter of an hour.
+- `updates_notify yes|no`: a notification of updates not seen before.
+- Installing them by themselves is a switch of the system, not of this file: `tilewin-updates auto on|off` (the password is asked) makes or removes `/etc/tilewin/updates-auto`.
 
 **Commands and menus:**
 - A `themes` line in a submenu (`submenu "Theme" { themes }`, the default in the taskbar's right-click menu) lists every installed theme, the current one checked; the Menus settings add it with "Add theme list".

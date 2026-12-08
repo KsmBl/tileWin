@@ -12,6 +12,9 @@
 #   tilewin-updates-root weekly on|off
 #                                     cleans the cache like that every week
 #                                     (pacman: paccache.timer of pacman-contrib)
+#   tilewin-updates-root auto on|off  lets tilewin-updates-auto install the updates
+#                                     without the password, or not
+#                                     (/etc/tilewin/updates-auto)
 #
 # pacman's progress lines ("(3/12) upgrading firefox") go to stdout as they
 # come; tilewin-updates reads them for the widget's bar.
@@ -82,12 +85,25 @@ weekly() {
 	esac
 }
 
+auto() {
+	local flag=${TILEWIN_UPDATES_AUTO_FLAG:-/etc/tilewin/updates-auto}
+	case ${1:-} in
+	on)
+		mkdir -p "$(dirname "$flag")" &&
+			echo "# tilewin-updates-auto installs the updates without the password while this is here" > "$flag"
+		;;
+	off) rm -f "$flag" ;;
+	*) die "auto: on or off" ;;
+	esac
+}
+
 case ${1:-} in
 upgrade) upgrade ;;
+auto) auto "${2:-}" ;;
 clean) clean ;;
 weekly) weekly "${2:-}" ;;
 *)
-	echo "usage: tilewin-updates-root upgrade|clean|weekly on|off" >&2
+	echo "usage: tilewin-updates-root upgrade|clean|weekly on|off|auto on|off" >&2
 	exit 2
 	;;
 esac

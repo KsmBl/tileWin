@@ -294,6 +294,7 @@ void settings_refresh(struct settings *s) {
 	taskbar_page_refresh(s);
 	desktop_page_refresh(s);
 	clipboard_page_refresh(s);
+	updates_page_refresh(s);
 	screensaver_page_refresh(s);
 	menus_page_refresh(s);
 	launcher_page_refresh(s);
@@ -779,6 +780,7 @@ static void build_window(struct settings *s) {
 		{ "account", account_page_new, 5 },
 		{ "clipboard", clipboard_page_new, 5 },
 		{ "backup", backup_page_new, 5 },
+		{ "updates", updates_page_new, 5 },
 		{ "kernel", kernel_page_new, 6 },
 		{ "cpu", cpu_page_new, 6 },
 		{ "about", about_page_new, 5 },

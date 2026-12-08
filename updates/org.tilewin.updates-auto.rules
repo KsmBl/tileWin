@@ -1,0 +1,12 @@
+// Installing the system updates by themselves (the System updates page of the
+// tileWin settings): tilewin-updates-auto runs without the password for
+// administrators at the computer. It installs nothing while that is off
+// (/etc/tilewin/updates-auto, which only root makes), and does nothing else.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.tilewin.updates.auto" &&
+        (subject.isInGroup("wheel") || subject.isInGroup("sudo")) &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

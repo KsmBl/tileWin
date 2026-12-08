@@ -1648,6 +1648,7 @@ static void updates_sample(struct info_flyout *f) {
 		tw_kernel_auto_ago(v->checked, time(NULL), value, sizeof(value));
 	}
 	add_row(f, "Checked", v->state == UPDATES_CHECKING ? "now" : v->checked ? value : "not yet");
+	add_row(f, "Installed automatically", v->auto_install ? "Yes" : "No");
 	if (v->installed) {
 		tw_kernel_auto_ago(v->installed, time(NULL), value, sizeof(value));
 		add_row(f, "Last installed", value);
@@ -1675,11 +1676,9 @@ static void updates_sample(struct info_flyout *f) {
 	add_action(f, "Check now", "exec tilewin-updates check", NULL);
 	if (v->cache > 0) {
 		add_action(f, "Clean up", "exec tilewin-updates clean", NULL);
-	} else {
-		char *settings = widget_settings_command(f->widget);
-		add_action(f, "Settings", settings, NULL);
-		free(settings);
 	}
+	// when it checks and whether it installs by itself: the settings page
+	add_action(f, "Settings", "exec tilewin-settings --page updates", NULL);
 }
 
 /* ---------- the ports ---------- */

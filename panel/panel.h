@@ -774,6 +774,8 @@ struct agents_view {
 };
 /* agentresume.c: automatic resume of interactive agent terminal sessions after reset */
 void agent_resume_init(struct panel *panel);
+/* updates_auto.c: the automatic checks for system updates, with or without the widget */
+void updates_auto_init(struct panel *panel);
 void agent_resume_fini(void);
 void agent_resume_lock_changed(struct panel *panel);
 /* How many accounts it shows, their values read again now; 0 for another widget. */
@@ -814,6 +816,7 @@ struct updates_view {
 	long long checked, installed; // when, 0 for never
 	long long cache;      // bytes in the package cache, below 0 when not known
 	int weekly;           // the weekly clean-up: 1 on, -1 off, 0 none to have
+	bool auto_install;    // installed by themselves after each check (the settings)
 	char manager[16];     // pacman, apt, dnf, none
 	char current[96];     // the package being installed
 	char message[256];    // why it failed, or what was not done

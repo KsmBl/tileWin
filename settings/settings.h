@@ -381,6 +381,9 @@ void keyboard_record_keys(GtkWindow *parent, void (*done)(const char *keys, gpoi
 char *keyboard_display_keys(const char *keys);
 char *keyboard_normalize_keys(const char *keys);
 void clipboard_page_refresh(struct settings *s);
+/* page_updates.c: the system updates, and when they happen by themselves */
+GtkWidget *updates_page_new(struct settings *s);
+void updates_page_refresh(struct settings *s);
 /* snaplayouts.c: the list of Snap layouts, on the Window behavior page */
 void snaplayouts_section_attach(struct settings *s, GtkWidget *content);
 void snaplayouts_section_refresh(struct settings *s);

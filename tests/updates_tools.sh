@@ -13,12 +13,17 @@
 #  - a state left by one that was stopped is not believed
 #  - the package cache: its size, cleaning it, the weekly clean-up on and off
 #  - the root helper doing nothing but its commands; one at a time
+#  - installing by themselves: switched on and off through the root helper; a
+#    check that finds updates installs them through tilewin-updates-auto, which
+#    does nothing while it is off; polkit not letting it, or a failure, is not
+#    tried again by itself for the same updates
 #
-# usage: updates_tools.sh <tilewin-updates> <tilewin-updates-root>
+# usage: updates_tools.sh <tilewin-updates> <tilewin-updates-root> <tilewin-updates-auto>
 set -u
 
 tool=$1
 root_tool=$2
+auto_tool=$3
 for needed in flock awk du cksum; do
 	if ! command -v "$needed" >/dev/null 2>&1; then
 		echo "$needed is not installed: skipping"
@@ -90,6 +95,7 @@ stub pkexec "[ -f '$work/pkexec.dismiss' ] && exit 126; exec bash \"\$@\""
 export PATH=$bin:$PATH
 export TILEWIN_UPDATES_ROOT=$root_tool TILEWIN_UPDATES_TEST_PATH=$bin
 export TILEWIN_UPDATES_MANAGER=pacman TILEWIN_UPDATES_CACHE=$work/cache
+export TILEWIN_UPDATES_AUTO_HELPER=$auto_tool TILEWIN_UPDATES_AUTO_FLAG=$work/etc/updates-auto
 head -c 3000 /dev/zero > "$work/cache/firefox-133.0-1-x86_64.pkg.tar.zst"
 
 value() { # key: from the status file
@@ -249,6 +255,57 @@ check "a stopped installation is not believed: idle again, without its bar" '[ "
 sed -i 's/^state=.*/state=checking/' "$state/status"
 bash "$tool" weekly off
 check "nor a stopped check" '[ "$(value state)" = idle ]'
+
+# ---------- installing by themselves ----------
+
+answer 0 "firefox 133.0-1 -> 134.0-1"
+: > "$asked"
+bash "$tool" check --quiet
+check "off: a check installs nothing" '! asked_for "pacman -Syu" && [ "$(value count)" = 1 ]'
+check "status says it is off" 'bash "$tool" status | grep -qx auto_install=off'
+bash "$auto_tool" >/dev/null 2>&1
+rc=$?
+check "the helper without the password does nothing while it is off" '[ $rc != 0 ] && ! asked_for "pacman -Syu"'
+touch "$work/pkexec.dismiss"
+bash "$tool" auto on
+check "switching it on without the password: still off" '[ ! -e "$work/etc/updates-auto" ] && grep -q "message=Not changed" "$state/status"'
+rm "$work/pkexec.dismiss"
+bash "$tool" auto on
+check "switched on through the root helper" '[ -e "$work/etc/updates-auto" ] && bash "$tool" status | grep -qx auto_install=on'
+: > "$asked"
+bash "$tool" check
+check "on: a check that finds updates installs them" 'asked_for "pacman -Syu --noconfirm"'
+check "  and checks again afterwards, once" '[ "$(value count)" = 0 ] && [ "$(grep -c "pacman -Syu" "$asked")" = 1 ]'
+check "  and says it did so by itself" 'asked_for "Updates installed by themselves"'
+: > "$asked"
+answer 2
+bash "$tool" check
+check "on, nothing to update: nothing installed" '! asked_for "pacman -Syu"'
+
+# polkit not letting it: not tried again for the same updates, for new ones yes
+answer 0 "firefox 133.0-1 -> 134.0-1"
+touch "$work/pkexec.dismiss"
+bash "$tool" check --quiet
+check "not allowed: no error, the updates stay, it says why" '[ "$(value state)" = idle ] && [ "$(value count)" = 1 ] && grep -q "message=Not installed by themselves" "$state/status"'
+rm "$work/pkexec.dismiss"
+: > "$asked"
+bash "$tool" check --quiet
+check "  not tried again by itself for the same updates" '! asked_for "pacman -Syu"'
+answer 0 "firefox 133.0-1 -> 134.0-1" "mesa 26.0-1 -> 26.1-1"
+bash "$tool" check --quiet
+check "  but for new ones" 'asked_for "pacman -Syu"'
+# a failed one likewise
+answer 0 "firefox 133.0-1 -> 134.0-1"
+touch "$work/pacman.fail"
+bash "$tool" check --quiet
+: > "$asked"
+bash "$tool" check --quiet
+check "a failed automatic installation is not repeated for the same updates" '! asked_for "pacman -Syu"'
+rm "$work/pacman.fail"
+bash "$tool" install
+check "Install updates by hand still installs them" 'asked_for "pacman -Syu"'
+bash "$tool" auto off
+check "switched off again" '[ ! -e "$work/etc/updates-auto" ] && bash "$tool" status | grep -qx auto_install=off'
 
 # ---------- the root helper and the lock ----------
 

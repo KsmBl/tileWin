@@ -71,6 +71,7 @@ executable(
 		'popup.c',
 		'portguard.c',
 		'idlestart.c',
+		'updates_auto.c',
 		'proc.c',
 		'quicksettings.c',
 		'shutdown.c',

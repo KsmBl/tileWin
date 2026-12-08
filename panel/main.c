@@ -438,6 +438,7 @@ int main(int argc, char **argv) {
 	portguard_init(&panel);
 	idlestart_init(&panel);
 	agent_resume_init(&panel);
+	updates_auto_init(&panel); // the update checks, whether a widget shows them or not
 	code_widgets_init(&panel); // the widgets folder watched and compiled, also with none placed
 	welcome_new_user(&panel);
 

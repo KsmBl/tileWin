@@ -5,9 +5,15 @@
 #   tilewin-updates check [--quiet]   asks the package manager what can be updated
 #                                     (pacman: checkupdates of pacman-contrib, which
 #                                     needs no root; apt; dnf) and notifies once of
-#                                     updates not notified before (not with --quiet)
+#                                     updates not notified before (not with --quiet);
+#                                     with automatic installing on, installs them
 #   tilewin-updates install           installs them all through pkexec and
 #                                     tilewin-updates-root, then checks again
+#   tilewin-updates auto on|off       installs them by themselves after each check
+#                                     or not: /etc/tilewin/updates-auto, made by
+#                                     tilewin-updates-root (the password is asked);
+#                                     while it is there, tilewin-updates-auto
+#                                     installs them without one (a rule of polkit)
 #   tilewin-updates clean             empties the package cache of what is not needed
 #   tilewin-updates weekly on|off     cleans it every week (pacman only)
 #   tilewin-updates status            the state, as key=value lines
@@ -19,7 +25,10 @@
 #            (bytes in the package cache), weekly (on, off, or none where there is
 #            no weekly clean-up), restart (yes when an update wants a restart:
 #            the kernel, its firmware, systemd, glibc or a graphics driver),
-#            restart_for (the packages that want it, by commas), message
+#            restart_for (the packages that want it, by commas), message,
+#            auto_failed (the list an automatic installation failed for: not
+#            tried by itself again until the list changes); "status" adds
+#            auto_install (on or off)
 #   list     a line for each update: name, version now, new version, by tabs
 #   log      what the last installation or clean-up printed
 #   history  a line for each check: when, ok or error, how many or why
@@ -27,6 +36,8 @@ set -u
 
 ROOT_HELPER=${TILEWIN_UPDATES_ROOT:-@libexecdir@/tilewin-updates-root}
 PKEXEC=${TILEWIN_UPDATES_PKEXEC:-pkexec}
+AUTO_HELPER=${TILEWIN_UPDATES_AUTO_HELPER:-@libexecdir@/tilewin-updates-auto}
+AUTO_FLAG=${TILEWIN_UPDATES_AUTO_FLAG:-/etc/tilewin/updates-auto}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/tileWin/updates
 mkdir -p "$STATE"
 
@@ -192,8 +203,10 @@ remember() { # result text
 
 # ---------- the commands ----------
 
-check() {
-	local quiet=$1 m
+auto_state() { [ -e "$AUTO_FLAG" ] && echo on || echo off; }
+
+check() { # quiet (yes|no), auto (no: not installed by themselves now)
+	local quiet=$1 auto=${2:-yes} m
 	m=$(manager)
 	set_status state=checking manager="$m"
 	local tmp err
@@ -232,6 +245,11 @@ check() {
 			notify "$count updates are available" "The updates icon on the taskbar shows them and installs them."
 		fi
 		set_status notified="$sum"
+	fi
+	# installed by themselves: not again for a list that failed so
+	if [ "$count" -gt 0 ] && [ "$auto" = yes ] && [ "$(auto_state)" = on ] &&
+		[ "${S[auto_failed]:-}" != "$sum" ]; then
+		install_updates auto
 	fi
 }
 
@@ -290,8 +308,9 @@ follow() { # manager total
 	done
 }
 
-install_updates() {
-	local m count
+install_updates() { # auto: by themselves, through tilewin-updates-auto
+	local mode=${1:-} m count helper=$ROOT_HELPER
+	[ "$mode" = auto ] && helper=$AUTO_HELPER
 	m=$(manager)
 	read_status
 	count=${S[count]:-0}
@@ -308,28 +327,42 @@ install_updates() {
 	: > "$STATE/log"
 	set_status state=installing phase=starting done=0 total="$count" current= message=
 	local rc
-	"$PKEXEC" "$ROOT_HELPER" upgrade 2>&1 | follow "$m" "$count"
+	if [ "$mode" = auto ]; then
+		"$PKEXEC" "$helper" 2>&1 | follow "$m" "$count"
+	else
+		"$PKEXEC" "$helper" upgrade 2>&1 | follow "$m" "$count"
+	fi
 	rc=${PIPESTATUS[0]}
 	set_status done= total= current= phase=
+	local done_how="Updates installed"
+	[ "$mode" = auto ] && done_how="Updates installed by themselves"
 	case $rc in
 	0)
-		set_status state=idle installed="$(date +%s)"
+		set_status state=idle installed="$(date +%s)" auto_failed=
 		[ $wanted_restart = yes ] && set_status restart_boot="$(boot_id)" restart_for="$wanted_for"
-		check yes
+		check yes no
 		if [ $wanted_restart = yes ]; then
-			notify "Updates installed" "Restart the computer to finish the update of ${wanted_for//,/, }."
+			notify "$done_how" "Restart the computer to finish the update of ${wanted_for//,/, }."
 		else
-			notify "Updates installed" "The system is up to date."
+			notify "$done_how" "The system is up to date."
 		fi
 		;;
 	126 | 127)
-		# the password asked for was not given (pkexec: dismissed or not allowed)
-		set_status state=idle message="Not installed: the password was not given"
+		if [ "$mode" = auto ]; then
+			# polkit did not let it (its rule of tileWin is not installed): the
+			# updates stay, for Install updates
+			set_status state=idle auto_failed="$(cksum < "$STATE/list" | cut -d' ' -f1)" \
+				message="Not installed by themselves: the system did not allow it without the password"
+		else
+			# the password asked for was not given (pkexec: dismissed or not allowed)
+			set_status state=idle message="Not installed: the password was not given"
+		fi
 		;;
 	*)
 		local why
 		why=$(grep -E '^(error|E):' "$STATE/log" | tail -1)
 		set_status state=error message="${why:-the installation failed, see $STATE/log}"
+		[ "$mode" = auto ] && set_status auto_failed="$(cksum < "$STATE/list" | cut -d' ' -f1)"
 		notify "The updates could not be installed" "${why:-See $STATE/log for what went wrong.}"
 		return 1
 		;;
@@ -365,14 +398,24 @@ weekly() {
 	esac
 }
 
+auto() {
+	"$PKEXEC" "$ROOT_HELPER" auto "$1" > "$STATE/log" 2>&1
+	case $? in
+	0) set_status message= auto_failed= ;;
+	126 | 127) set_status message="Not changed: the password was not given" ;;
+	*) set_status message="$(grep -E '^error:' "$STATE/log" | tail -1)" ;;
+	esac
+}
+
 # one at a time: the widget of every screen may ask
 exec 9> "$STATE/lock"
 case ${1:-} in
 status)
 	cat "$STATE/status" 2>/dev/null
+	echo "auto_install=$(auto_state)"
 	exit 0
 	;;
-check | install | clean | weekly)
+check | install | clean | weekly | auto)
 	flock -n 9 || { echo "tilewin-updates: already at work" >&2; exit 0; }
 	# the lock is ours, so nothing is at work: a state that says otherwise was
 	# left by one that was stopped (logging out, switching off) and is not true
@@ -389,7 +432,7 @@ check | install | clean | weekly)
 esac
 
 case ${1:-} in
-check) check "$([ "${2:-}" = --quiet ] && echo yes || echo no)" ;;
+check) check "$([ "${2:-}" = --quiet ] && echo yes || echo no)" yes ;;
 install) install_updates ;;
 clean) clean ;;
 weekly)
@@ -398,8 +441,14 @@ weekly)
 	*) echo "usage: tilewin-updates weekly on|off" >&2; exit 2 ;;
 	esac
 	;;
+auto)
+	case ${2:-} in
+	on | off) auto "$2" ;;
+	*) echo "usage: tilewin-updates auto on|off" >&2; exit 2 ;;
+	esac
+	;;
 *)
-	echo "usage: tilewin-updates check [--quiet]|install|clean|weekly on|off|status" >&2
+	echo "usage: tilewin-updates check [--quiet]|install|clean|weekly on|off|auto on|off|status" >&2
 	exit 2
 	;;
 esac
