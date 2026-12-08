@@ -74,6 +74,7 @@ executable(
 		'updates_auto.c',
 		'proc.c',
 		'quicksettings.c',
+		'qs_looks.c',
 		'shutdown.c',
 		'snaplayouts.c',
 		'snip.c',

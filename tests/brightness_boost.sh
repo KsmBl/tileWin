@@ -124,11 +124,13 @@ night_runs || fail "the night light does not run"
 sleep 1
 
 # Tab rings Wi-Fi; down and right: night light; down: the volume slider, then the
-# brightness slider below it
+# brightness slider below it. In the dialog of Windows 95 (one check box over the
+# other): down to airplane mode, Mute, the brightness slider.
+path="tab down right down down"
 open_slider() {
 	ipc panel quicksettings >/dev/null
 	sleep 0.8
-	for key in tab down right down down; do
+	for key in $path; do
 		"$keys" key none $key
 		sleep 0.25
 	done
@@ -162,6 +164,10 @@ for theme in $themes; do
 		"$keys" key none escape
 		ipc theme "$theme" >/dev/null 2>&1
 		sleep 1.2
+		case $theme in
+		win95 | win3 | win1 | win2000) path="tab down down down" ;;
+		*) path="tab down right down down" ;;
+		esac
 		open_slider
 	fi
 	first=0

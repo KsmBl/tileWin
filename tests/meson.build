@@ -1639,6 +1639,15 @@ test(
 )
 
 test(
+	'quicksettings-looks',
+	find_program('quicksettings_looks.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [keyboard_tool, pointer_tool],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'showdesktop-fullscreen',
 	find_program('showdesktop_fullscreen.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

@@ -25,60 +25,7 @@
 #include "tw_brightness.h"
 #include "tw_volume.h"
 #include "tw_paths.h"
-
-#define QS_WIDTH 360
-#define PAD 16
-#define TILE_H 48
-#define LABEL_H 24
-#define TILE_GAP 8
-#define MORE_W 30
-#define SLIDER_ROW 44
-#define FOOTER_H 48
-
-enum qs_tile {
-	QT_WIFI,
-	QT_BLUETOOTH,
-	QT_AIRPLANE,
-	QT_DND,
-	QT_NIGHT,
-	QT_TILE,
-	QT_COUNT,
-};
-
-enum qs_drag {
-	QD_NONE,
-	QD_VOLUME,
-	QD_BRIGHTNESS,
-};
-
-struct qs {
-	struct panel *panel;
-	struct popup *popup;
-	struct popup_anchor anchor;
-	double px, py;
-	bool inside;
-
-	bool have_nmcli, wifi_on;
-	char ssid[128];
-	bool audio, muted;
-	int volume;
-	bool backlight;
-	int brightness; // 0-100 of the backlight, then the boost up to brightness_max
-	int brightness_max; // 100, or TW_BOOST_MAX while the night light can boost
-	int backlight_set; // percentage of the backlight last read or set
-	bool battery, charging;
-	int capacity;
-
-	struct pbox tiles[QT_COUNT], more[QT_COUNT];
-	struct pbox volume_icon, volume_slider, volume_more, brightness_slider;
-	struct pbox battery_box, settings_box;
-
-	enum qs_drag drag;
-	int drag_value;
-	bool drag_dirty;
-	struct loop_timer *drag_timer, *requery_timer;
-	struct proc *proc;
-};
+#include "qs.h"
 
 static struct qs *qs_current = NULL;
 
@@ -213,11 +160,12 @@ static void unescape_nmcli(char *s) {
 }
 
 static int qs_height(struct qs *q);
+static int qs_width(struct qs *q);
 
 static void qs_resize(struct qs *q) {
 	int M = popup_shadow_margin(q->panel);
-	int width = QS_WIDTH + 2 * M, height = qs_height(q) + 2 * M;
-	if (height != q->popup->height) {
+	int width = qs_width(q) + 2 * M, height = qs_height(q) + 2 * M;
+	if (height != q->popup->height || width != q->popup->width) {
 		int x = q->anchor.right_align ? q->anchor.x - width + M : q->anchor.x - M;
 		int y = q->anchor.above ? q->anchor.y - height : q->anchor.y;
 		popup_move_resize(q->popup, x, y, width, height);
@@ -298,7 +246,33 @@ void quicksettings_changed(struct panel *panel) {
 
 /* ---------- drawing ---------- */
 
-static bool qs_hovered(struct qs *q, struct pbox b) {
+const char *qs_tile_status(struct qs *q, enum qs_tile t, const struct tile_state *ts) {
+	if (!ts->enabled) {
+		return "Unavailable";
+	}
+	if (t == QT_WIFI && ts->on) {
+		return q->ssid[0] ? q->ssid : "Not connected";
+	}
+	if (t == QT_BLUETOOTH && ts->on && ts->label != ts->name) {
+		return ts->label; // the device connected
+	}
+	return ts->on ? "On" : "Off";
+}
+
+uint32_t qs_boost_color(struct panel *panel, const struct fly_style *st) {
+	return tw_theme_color(panel->theme, "flyout.boost",
+		st->style == PS_CLASSIC ? 0xc08000ff : 0xf0a030ff);
+}
+
+int qs_volume_shown(struct qs *q) {
+	return q->drag == QD_VOLUME ? q->drag_value : q->volume;
+}
+
+int qs_brightness_shown(struct qs *q) {
+	return q->drag == QD_BRIGHTNESS ? q->drag_value : q->brightness;
+}
+
+bool qs_hovered(struct qs *q, struct pbox b) {
 	return q->inside && pbox_contains(&b, q->px, q->py);
 }
 
@@ -334,7 +308,7 @@ static void draw_moon(cairo_t *cr, double x, double y, double s, uint32_t color)
 	cairo_paint(cr);
 }
 
-static void draw_gear(cairo_t *cr, double cx, double cy, double r, uint32_t color) {
+void qs_draw_gear(cairo_t *cr, double cx, double cy, double r, uint32_t color) {
 	cairo_new_path(cr);
 	pd_color(cr, color);
 	cairo_set_line_width(cr, r * 0.26);
@@ -349,7 +323,7 @@ static void draw_gear(cairo_t *cr, double cx, double cy, double r, uint32_t colo
 	cairo_stroke(cr);
 }
 
-static void draw_chevron(cairo_t *cr, double cx, double cy, double s, uint32_t color) {
+void qs_draw_chevron(cairo_t *cr, double cx, double cy, double s, uint32_t color) {
 	cairo_new_path(cr);
 	cairo_move_to(cr, cx - s * 0.2, cy - s * 0.4);
 	cairo_line_to(cr, cx + s * 0.2, cy);
@@ -359,7 +333,7 @@ static void draw_chevron(cairo_t *cr, double cx, double cy, double s, uint32_t c
 	cairo_stroke(cr);
 }
 
-static void draw_tile_icon(struct qs *q, cairo_t *cr, enum qs_tile t, double x, double y,
+void qs_draw_tile_icon(struct qs *q, cairo_t *cr, enum qs_tile t, double x, double y,
 		double s, uint32_t color) {
 	switch (t) {
 	case QT_WIFI:
@@ -385,12 +359,7 @@ static void draw_tile_icon(struct qs *q, cairo_t *cr, enum qs_tile t, double x, 
 	}
 }
 
-struct tile_state {
-	bool on, enabled, has_more;
-	const char *label;
-};
-
-static void tile_state(struct qs *q, enum qs_tile t, struct tile_state *ts) {
+void qs_tile_state(struct qs *q, enum qs_tile t, struct tile_state *ts) {
 	bool available;
 	ts->has_more = false;
 	ts->enabled = true;
@@ -399,13 +368,14 @@ static void tile_state(struct qs *q, enum qs_tile t, struct tile_state *ts) {
 		ts->on = q->have_nmcli && q->wifi_on;
 		ts->enabled = q->have_nmcli;
 		ts->has_more = q->have_nmcli;
+		ts->name = "Wi-Fi";
 		ts->label = q->ssid[0] && ts->on ? q->ssid : "Wi-Fi";
 		break;
 	case QT_BLUETOOTH:
 		ts->on = bt_powered();
 		ts->enabled = bt_available();
 		ts->has_more = bt_available();
-		ts->label = "Bluetooth";
+		ts->name = ts->label = "Bluetooth";
 		for (int i = 0; ts->on && bt_devices() && i < bt_devices()->length; i++) {
 			struct bt_device *d = bt_devices()->items[i];
 			if (d->connected && d->name) {
@@ -417,19 +387,19 @@ static void tile_state(struct qs *q, enum qs_tile t, struct tile_state *ts) {
 	case QT_AIRPLANE:
 		ts->on = airplane_state(&available);
 		ts->enabled = available;
-		ts->label = "Airplane mode";
+		ts->name = ts->label = "Airplane mode";
 		break;
 	case QT_DND:
 		ts->on = notify_dnd();
-		ts->label = "Do not disturb";
+		ts->name = ts->label = "Do not disturb";
 		break;
 	case QT_NIGHT:
 		ts->on = nightlight_on();
-		ts->label = "Night light";
+		ts->name = ts->label = "Night light";
 		break;
 	case QT_TILE:
 		ts->on = tile_mode(q->panel);
-		ts->label = "Tile mode";
+		ts->name = ts->label = "Tile mode";
 		break;
 	case QT_COUNT:
 		break;
@@ -439,7 +409,7 @@ static void tile_state(struct qs *q, enum qs_tile t, struct tile_state *ts) {
 static void draw_tile(struct qs *q, cairo_t *cr, const struct fly_style *st, enum qs_tile t,
 		struct pbox b) {
 	struct tile_state ts;
-	tile_state(q, t, &ts);
+	qs_tile_state(q, t, &ts);
 	q->tiles[t] = b;
 	q->more[t] = (struct pbox){ 0 };
 	if (ts.has_more) {
@@ -481,38 +451,45 @@ static void draw_tile(struct qs *q, cairo_t *cr, const struct fly_style *st, enu
 	}
 	double icon = 18;
 	double area = b.width - (ts.has_more ? MORE_W : 0);
-	draw_tile_icon(q, cr, t, b.x + (area - icon) / 2, b.y + (b.height - icon) / 2, icon,
+	qs_draw_tile_icon(q, cr, t, b.x + (area - icon) / 2, b.y + (b.height - icon) / 2, icon,
 		icon_color);
 	if (ts.has_more) {
-		draw_chevron(cr, q->more[t].x + MORE_W / 2.0, b.y + b.height / 2.0, 12, icon_color);
+		qs_draw_chevron(cr, q->more[t].x + MORE_W / 2.0, b.y + b.height / 2.0, 12, icon_color);
 	}
 	pd_text(cr, st->font, ts.label, b.x - 2, b.y + b.height + 2, b.width + 4, LABEL_H - 4,
 		ts.enabled ? st->fg : st->dim, PD_CENTER);
 }
 
-enum {
-	QH_TILE = 1,
-	QH_MORE,
-	QH_MUTE,
-	QH_VOLUME,
-	QH_VOLUME_MORE,
-	QH_BRIGHTNESS,
-	QH_BATTERY,
-	QH_SETTINGS,
-};
-
 /* Only for the keyboard to walk: the clicks go by the boxes. */
-static void qs_stop(struct popup *p, struct pbox b, int kind, int id) {
+void qs_stop(struct qs *q, struct popup *p, struct pbox b, int kind, int id) {
+	if (q->measuring || !p || b.width <= 0) {
+		return;
+	}
 	psurface_add_hotspot(p->surface, b.x, b.y, b.width, b.height, NULL, kind, id, NULL);
 }
 
+static int qs_width(struct qs *q) {
+	enum qs_look look = qs_look_for(q->panel);
+	return look == QL_FLUENT ? QS_WIDTH : qs_look_width(look);
+}
+
 static int qs_height(struct qs *q) {
+	enum qs_look look = qs_look_for(q->panel);
+	if (look != QL_FLUENT) {
+		return qs_look_height(q, look);
+	}
 	return PAD + 2 * (TILE_H + LABEL_H) + TILE_GAP + 8 + SLIDER_ROW +
 		(q->backlight ? SLIDER_ROW : 0) + 8 + FOOTER_H;
 }
 
 static void qs_render(struct popup *p, cairo_t *cr) {
 	struct qs *q = p->data;
+	enum qs_look look = qs_look_for(p->panel);
+	if (look != QL_FLUENT) {
+		qs_look_render(q, p, cr, look);
+		return;
+	}
+	q->close_box = q->close_title = (struct pbox){ 0 };
 	struct fly_style st;
 	fly_style_init(&st, p->panel);
 	int M = popup_shadow_margin(p->panel);
@@ -527,13 +504,13 @@ static void qs_render(struct popup *p, cairo_t *cr) {
 			tw, TILE_H };
 		draw_tile(q, cr, &st, t, b);
 		struct tile_state ts;
-		tile_state(q, t, &ts);
+		qs_tile_state(q, t, &ts);
 		if (ts.enabled) {
 			struct pbox main = b;
 			main.width -= q->more[t].width;
-			qs_stop(p, main, QH_TILE, t);
+			qs_stop(q, p, main, QH_TILE, t);
 			if (q->more[t].width) {
-				qs_stop(p, q->more[t], QH_MORE, t);
+				qs_stop(q, p, q->more[t], QH_MORE, t);
 			}
 		}
 	}
@@ -556,11 +533,11 @@ static void qs_render(struct popup *p, cairo_t *cr) {
 		if (qs_hovered(q, q->volume_more)) {
 			fill_hover(cr, &st, q->volume_more);
 		}
-		draw_chevron(cr, q->volume_more.x + 14, y + SLIDER_ROW / 2.0, 12, st.fg);
-		qs_stop(p, q->volume_icon, QH_MUTE, 0);
-		qs_stop(p, q->volume_slider, QH_VOLUME, 0);
+		qs_draw_chevron(cr, q->volume_more.x + 14, y + SLIDER_ROW / 2.0, 12, st.fg);
+		qs_stop(q, p, q->volume_icon, QH_MUTE, 0);
+		qs_stop(q, p, q->volume_slider, QH_VOLUME, 0);
 		psurface_hotspot_is_slider(p->surface);
-		qs_stop(p, q->volume_more, QH_VOLUME_MORE, 0);
+		qs_stop(q, p, q->volume_more, QH_VOLUME_MORE, 0);
 	} else {
 		ti_speaker(p->panel, cr, x0, y + (SLIDER_ROW - 20) / 2.0, 20, 0, true, st.dim);
 		pd_text(cr, st.font, "No sound device", x0 + 40, y, cw - 40, SLIDER_ROW, st.dim,
@@ -583,7 +560,7 @@ static void qs_render(struct popup *p, cairo_t *cr) {
 			snprintf(text, sizeof(text), "%d%%", value);
 			pd_text(cr, st.font, text, x0 + cw - 36, y, 40, SLIDER_ROW, st.fg, PD_RIGHT);
 		}
-		qs_stop(p, q->brightness_slider, QH_BRIGHTNESS, 0);
+		qs_stop(q, p, q->brightness_slider, QH_BRIGHTNESS, 0);
 		psurface_hotspot_is_slider(p->surface);
 		y += SLIDER_ROW;
 	}
@@ -605,14 +582,14 @@ static void qs_render(struct popup *p, cairo_t *cr) {
 		ti_battery(p->panel, cr, x0, fy + (FOOTER_H - 20) / 2.0, 20, q->capacity, q->charging,
 			st.fg);
 		pd_text(cr, st.font, text, x0 + 28, fy, tw2 + 4, FOOTER_H, st.fg, PD_LEFT);
-		qs_stop(p, q->battery_box, QH_BATTERY, 0);
+		qs_stop(q, p, q->battery_box, QH_BATTERY, 0);
 	}
 	q->settings_box = (struct pbox){ x0 + cw - 32, fy + 8, 36, FOOTER_H - 16 };
 	if (qs_hovered(q, q->settings_box)) {
 		fill_hover(cr, &st, q->settings_box);
 	}
-	draw_gear(cr, q->settings_box.x + 18, fy + FOOTER_H / 2.0, 8, st.fg);
-	qs_stop(p, q->settings_box, QH_SETTINGS, 0);
+	qs_draw_gear(cr, q->settings_box.x + 18, fy + FOOTER_H / 2.0, 8, st.fg);
+	qs_stop(q, p, q->settings_box, QH_SETTINGS, 0);
 }
 
 /* ---------- input ---------- */
@@ -708,7 +685,7 @@ static void open_next(struct qs *q, enum next_flyout kind) {
 
 static void toggle_tile(struct qs *q, enum qs_tile t) {
 	struct tile_state ts;
-	tile_state(q, t, &ts);
+	qs_tile_state(q, t, &ts);
 	if (!ts.enabled) {
 		return;
 	}
@@ -809,6 +786,9 @@ static void qs_button(struct popup *p, double x, double y, uint32_t button, bool
 		popup_set_dirty(p);
 	} else if (q->battery_box.width && pbox_contains(&q->battery_box, x, y)) {
 		open_next(q, NEXT_POWER);
+	} else if ((q->close_box.width && pbox_contains(&q->close_box, x, y)) ||
+			(q->close_title.width && pbox_contains(&q->close_title, x, y))) {
+		popup_close_later(q->panel);
 	} else if (pbox_contains(&q->settings_box, x, y)) {
 		bar_run_command(q->panel, "exec tilewin-settings", NULL);
 		popup_close_later(q->panel);
@@ -881,7 +861,7 @@ void quicksettings_toggle(struct panel *panel, struct popup_anchor anchor) {
 	q->volume = 50;
 	read_sysfs(q);
 	int M = popup_shadow_margin(panel);
-	int width = QS_WIDTH + 2 * M, height = qs_height(q) + 2 * M;
+	int width = qs_width(q) + 2 * M, height = qs_height(q) + 2 * M;
 	int x = anchor.right_align ? anchor.x - width + M : anchor.x - M;
 	int y = anchor.above ? anchor.y - height : anchor.y;
 	q->popup = popup_create(panel, POPUP_QUICKSETTINGS, NULL, anchor.output, x, y, width,

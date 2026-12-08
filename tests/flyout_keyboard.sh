@@ -165,7 +165,8 @@ if ! wait_until 30 panel_up; then
 fi
 wait_still 10 screen
 
-# ---- quick settings: first button, down, right: night light
+# ---- quick settings, in the Action Center look of the default theme (four
+# buttons a row): first button, down: night light
 shown panel quicksettings
 grim -t ppm "$work/plain.ppm"
 plain=$(screen)
@@ -174,7 +175,7 @@ wait_until 5 changed_from "$plain"
 wait_still 10 screen
 grim -t ppm "$work/ring.ppm"
 cmp -s "$work/plain.ppm" "$work/ring.ppm" && fail "no ring shows after Tab"
-"$keys" key none down key none right key none return
+"$keys" key none down key none return
 wait_until 5 night_is on
 night=$(cat "$XDG_STATE_HOME/tileWin/nightlight" 2>/dev/null)
 [ "$night" = on ] || fail "Enter on the night light button left it '$night'"
@@ -183,9 +184,9 @@ wait_until 5 night_is off
 night=$(cat "$XDG_STATE_HOME/tileWin/nightlight" 2>/dev/null)
 [ "$night" = off ] || fail "Space on the night light button left it '$night'"
 
-# ---- the volume slider: down from the row of buttons
+# ---- the volume slider: down from the row of buttons to the speaker, right
 : > "$work/pactl.calls"
-"$keys" key none down
+"$keys" key none down key none right
 sleep 0.2
 "$keys" key none right key none right
 wait_until 5 called 'set-sink-volume @DEFAULT_SINK@ 45%' pactl
