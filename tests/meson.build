@@ -1639,6 +1639,15 @@ test(
 )
 
 test(
+	'taskview-desk-close',
+	find_program('taskview_desk_close.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [pointer_tool],
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'status-widget',
 	find_program('status_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

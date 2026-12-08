@@ -97,6 +97,12 @@ static struct {
 	float canvas_scale;
 	uint32_t layout_sig, content_sig; // of what was shown at the last build
 	struct wlr_scene_tree *thumbs;
+	/*
+	 * The close button of the desktop under the pointer: over the copy of the
+	 * desktop (its wallpaper, its windows), which is over the chrome and would
+	 * hide it.
+	 */
+	struct wlr_scene_buffer *desk_close;
 	list_t *windows; // struct tv_window *
 	list_t *desks;   // struct tv_desk *
 	int columns;
@@ -427,12 +433,6 @@ static void paint_chrome(cairo_t *cr, const struct wlr_box *dirty) {
 			}
 			draw_label(cr, label, p.x, p.y + p.height, p.width, LABEL_H, fg, true);
 		}
-		if (hot && !tv.press.dragging && tv.desks->length > 2) {
-			rounded(cr, d->close.x, d->close.y, d->close.width, d->close.height, 4);
-			cairo_set_source_u32(cr, target_is(TV_DESK_CLOSE, i) ? 0xe81123ff : 0x000000a0);
-			cairo_fill(cr);
-			draw_close(cr, &d->close, false, 0xffffffff);
-		}
 	}
 	if (tv.press.dragging && tv.press.target == TV_DESK && tv.press.drop_slot >= 0) {
 		// where the dragged desktop lands: a line in the gap before that desktop
@@ -524,6 +524,8 @@ static void show_tile(int tx, int ty) {
 	}
 }
 
+static void show_desk_close(void);
+
 /* Draws the chrome again where it meets the box (output-local), and shows that. */
 static void render_chrome_box(struct wlr_box dirty) {
 	if (!tv.active || !tv.chrome) {
@@ -561,6 +563,43 @@ static void render_chrome_box(struct wlr_box dirty) {
 			show_tile(tx, ty);
 		}
 	}
+	show_desk_close();
+}
+
+/* The close button of the desktop under the pointer, if it has one, over its copy. */
+static void show_desk_close(void) {
+	if (!tv.desk_close) {
+		return;
+	}
+	struct tv_desk *d = NULL;
+	for (int i = 0; i < tv.desks->length && !tv.press.dragging && tv.desks->length > 2; i++) {
+		struct tv_desk *desk = tv.desks->items[i];
+		if (!desk->is_new && (target_is(TV_DESK, i) || target_is(TV_DESK_CLOSE, i) ||
+				target_is(TV_DESK_LABEL, i))) {
+			d = desk;
+		}
+	}
+	if (!d) {
+		wlr_scene_node_set_enabled(&tv.desk_close->node, false);
+		return;
+	}
+	float scale = tv.output->wlr_output->scale;
+	int pw = (int)ceil(d->close.width * scale), ph = (int)ceil(d->close.height * scale);
+	cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+	cairo_t *cr = cairo_create(surface);
+	cairo_scale(cr, scale, scale);
+	struct wlr_box b = { 0, 0, d->close.width, d->close.height };
+	bool hot = target_is(TV_DESK_CLOSE, list_find(tv.desks, d));
+	rounded(cr, b.x, b.y, b.width, b.height, 4);
+	cairo_set_source_u32(cr, hot ? 0xe81123ff : 0x000000a0);
+	cairo_fill(cr);
+	draw_close(cr, &b, false, 0xffffffff);
+	cairo_destroy(cr);
+	cairo_surface_flush(surface);
+	tw_scene_buffer_set_surface(tv.desk_close, surface, d->close.width, d->close.height);
+	wlr_scene_node_set_position(&tv.desk_close->node, d->close.x, d->close.y);
+	wlr_scene_node_set_enabled(&tv.desk_close->node, true);
+	wlr_scene_node_raise_to_top(&tv.desk_close->node);
 }
 
 static void render_chrome(void) {
@@ -702,8 +741,10 @@ static void snapshot_desk(struct tv_desk *d) {
 	}
 	wlr_scene_node_set_position(&d->tree->node, d->preview.x, d->preview.y);
 	double s = (double)d->preview.width / tv.output->width;
+	// what reaches past the screen stays out of the desktops next to it
+	struct wlr_box clip = { 0, 0, d->preview.width, d->preview.height };
 	if (tv.output->tw_wallpaper) {
-		tw_snapshot_tree(d->tree, &tv.output->tw_wallpaper->node, s, 0, 0);
+		tw_snapshot_tree_clipped(d->tree, &tv.output->tw_wallpaper->node, s, 0, 0, &clip);
 	}
 	list_t *cons = create_list();
 	workspace_for_each_container(d->ws, collect_view, cons);
@@ -717,7 +758,7 @@ static void snapshot_desk(struct tv_desk *d) {
 		if (x >= d->preview.width || y >= d->preview.height) {
 			continue;
 		}
-		tw_snapshot_view(d->tree, con->view, s, s, x, y);
+		tw_snapshot_view_clipped(d->tree, con->view, s, x, y, &clip);
 	}
 	list_free(cons);
 }
@@ -835,6 +876,9 @@ static void rebuild(void) {
 		((struct tv_window *)tv.windows->items[tv.selected])->con : NULL;
 	clear();
 	tv.thumbs = wlr_scene_tree_create(tv.tree);
+	if (tv.desk_close) {
+		wlr_scene_node_raise_to_top(&tv.desk_close->node);
+	}
 	if (!tv.shown || tv.shown->node.destroying || tv.shown->output != tv.output) {
 		tv.shown = output_get_active_workspace(tv.output);
 	}
@@ -897,6 +941,9 @@ static void resnapshot(void) {
 		}
 	}
 	tv.thumbs = wlr_scene_tree_create(tv.tree);
+	if (tv.desk_close) {
+		wlr_scene_node_raise_to_top(&tv.desk_close->node);
+	}
 	snapshot_all();
 }
 
@@ -1241,6 +1288,10 @@ void tw_taskview_open(struct sway_seat *seat) {
 	}
 	wlr_scene_node_set_position(&tv.tree->node, tv.output->lx, tv.output->ly);
 	tv.chrome = wlr_scene_tree_create(tv.tree);
+	tv.desk_close = wlr_scene_buffer_create(tv.tree, NULL);
+	if (tv.desk_close) {
+		wlr_scene_node_set_enabled(&tv.desk_close->node, false);
+	}
 	rebuild();
 	struct sway_container *focus = seat_get_focused_container(seat);
 	for (int i = 0; tv.windows && i < tv.windows->length; i++) {

@@ -114,6 +114,7 @@ struct snapshot {
 	struct wlr_scene_tree *parent;
 	double scale_x, scale_y;
 	double x, y; // offset of the copied tree
+	const struct wlr_box *clip; // in the parent's coordinates, or NULL
 };
 
 static void snapshot_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
@@ -127,16 +128,40 @@ static void snapshot_buffer(struct wlr_scene_buffer *buffer, int sx, int sy, voi
 	if (!copy) {
 		return;
 	}
-	wlr_scene_buffer_set_dest_size(copy, fmax(1, round(w * s->scale_x)),
-		fmax(1, round(h * s->scale_y)));
+	double dx = round(s->x + sx * s->scale_x), dy = round(s->y + sy * s->scale_y);
+	double dw = fmax(1, round(w * s->scale_x)), dh = fmax(1, round(h * s->scale_y));
+	struct wlr_fbox src = buffer->src_box;
+	if (wlr_fbox_empty(&src)) {
+		src = (struct wlr_fbox){ 0, 0, buffer->buffer->width, buffer->buffer->height };
+	}
+	if (s->clip) {
+		// only what is inside: the part of the source that lands there
+		double x0 = fmax(dx, s->clip->x), y0 = fmax(dy, s->clip->y);
+		double x1 = fmin(dx + dw, s->clip->x + s->clip->width);
+		double y1 = fmin(dy + dh, s->clip->y + s->clip->height);
+		if (x1 - x0 < 1 || y1 - y0 < 1) {
+			wlr_scene_node_destroy(&copy->node);
+			return;
+		}
+		if (buffer->transform == WL_OUTPUT_TRANSFORM_NORMAL &&
+				(x0 != dx || y0 != dy || x1 != dx + dw || y1 != dy + dh)) {
+			double fx = src.width / dw, fy = src.height / dh;
+			src = (struct wlr_fbox){ src.x + (x0 - dx) * fx, src.y + (y0 - dy) * fy,
+				(x1 - x0) * fx, (y1 - y0) * fy };
+			dx = x0;
+			dy = y0;
+			dw = x1 - x0;
+			dh = y1 - y0;
+		}
+	}
+	wlr_scene_buffer_set_dest_size(copy, dw, dh);
 	wlr_scene_buffer_set_opacity(copy, buffer->opacity);
 	wlr_scene_buffer_set_filter_mode(copy, WLR_SCALE_FILTER_BILINEAR);
 	wlr_scene_buffer_set_transfer_function(copy, buffer->transfer_function);
 	wlr_scene_buffer_set_primaries(copy, buffer->primaries);
-	wlr_scene_buffer_set_source_box(copy, &buffer->src_box);
+	wlr_scene_buffer_set_source_box(copy, &src);
 	wlr_scene_buffer_set_transform(copy, buffer->transform);
-	wlr_scene_node_set_position(&copy->node, round(s->x + sx * s->scale_x),
-		round(s->y + sy * s->scale_y));
+	wlr_scene_node_set_position(&copy->node, dx, dy);
 	wlr_scene_buffer_set_buffer(copy, buffer->buffer);
 }
 
@@ -147,13 +172,30 @@ void tw_snapshot_view(struct wlr_scene_tree *parent, struct sway_view *view,
 	if (!source) {
 		return;
 	}
-	struct snapshot s = { parent, scale_x, scale_y, x, y };
+	struct snapshot s = { parent, scale_x, scale_y, x, y, NULL };
 	// the source tree's own offset is included by the iterator
 	wlr_scene_node_for_each_buffer(&source->node, snapshot_buffer, &s);
 }
 
 void tw_snapshot_tree(struct wlr_scene_tree *parent, struct wlr_scene_node *source,
 		double scale, double x, double y) {
-	struct snapshot s = { parent, scale, scale, x, y };
+	struct snapshot s = { parent, scale, scale, x, y, NULL };
+	wlr_scene_node_for_each_buffer(source, snapshot_buffer, &s);
+}
+
+void tw_snapshot_view_clipped(struct wlr_scene_tree *parent, struct sway_view *view,
+		double scale, double x, double y, const struct wlr_box *clip) {
+	struct wlr_scene_tree *source = view->saved_surface_tree ?
+		view->saved_surface_tree : view->content_tree;
+	if (!source) {
+		return;
+	}
+	struct snapshot s = { parent, scale, scale, x, y, clip };
+	wlr_scene_node_for_each_buffer(&source->node, snapshot_buffer, &s);
+}
+
+void tw_snapshot_tree_clipped(struct wlr_scene_tree *parent, struct wlr_scene_node *source,
+		double scale, double x, double y, const struct wlr_box *clip) {
+	struct snapshot s = { parent, scale, scale, x, y, clip };
 	wlr_scene_node_for_each_buffer(source, snapshot_buffer, &s);
 }

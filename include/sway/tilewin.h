@@ -236,6 +236,11 @@ void tw_snapshot_view(struct wlr_scene_tree *parent, struct sway_view *view,
 /* The same for any scene node, e.g. the wallpaper. */
 void tw_snapshot_tree(struct wlr_scene_tree *parent, struct wlr_scene_node *source,
 		double scale, double x, double y);
+/* Both, showing only what is inside clip (in the parent's coordinates). */
+void tw_snapshot_view_clipped(struct wlr_scene_tree *parent, struct sway_view *view,
+		double scale, double x, double y, const struct wlr_box *clip);
+void tw_snapshot_tree_clipped(struct wlr_scene_tree *parent, struct wlr_scene_node *source,
+		double scale, double x, double y, const struct wlr_box *clip);
 
 /* icons.c */
 cairo_surface_t *tw_icon_for_view(struct sway_view *view, int size);
