@@ -10,7 +10,13 @@ compiles it when it starts and again every time you save the file, and the
 widget on the taskbar and the desktop changes at once: you can keep the file
 open in your editor and watch it change as you save.
 
-The **Taskbar** page of the settings has a **Code widgets** section:
+The quickest start is **New code widget…** at the end of **Add widget** (in a
+section of the taskbar, or on the **Desktop** page): type a name in its search
+field first, and it writes a widget of that title to start from (it shows its
+title and counts clicks), opens it in your editor and places it there. Each
+save builds it again.
+
+The **Taskbar** page of the settings also has a **Code widgets** section, at its end:
 **Open folder** makes the folder the first time (with this guide and two
 examples, `moon.c` and `pomodoro.c`) and opens it in the file manager, **How to
 write one** opens this guide, and the list shows each widget of the folder with

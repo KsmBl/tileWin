@@ -386,6 +386,25 @@ static void on_add_widget(GtkButton *button, gpointer data) {
 	schedule_rebuild(r->p);
 }
 
+/* New code widget: written from a template, opened in the editor, placed here. */
+static void on_new_code_widget(GtkButton *button, gpointer data) {
+	struct add_request *r = data;
+	char *title = add_menu_query(GTK_WIDGET(button));
+	char *name = code_widget_create(r->p->s, title);
+	g_free(title);
+	if (!name) {
+		return;
+	}
+	g_free(r->name);
+	r->name = g_strconcat("code:", name, NULL);
+	on_add_widget(button, r);
+	g_free(r->name);
+	r->name = NULL;
+	settings_status(r->p->s, "A new code widget opened in your editor; the taskbar builds it "
+		"each time you save it");
+	g_free(name);
+}
+
 static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 	GPtrArray *used = g_ptr_array_new_with_free_func(g_free);
 	for (int s = 0; s < SECTION_COUNT; s++) {
@@ -397,7 +416,7 @@ static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 	}
 	GPtrArray *candidates = known_widgets(p);
 
-	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	GPtrArray *entries = g_ptr_array_new();
 	for (guint i = 0; i < candidates->len; i++) {
 		const char *name = candidates->pdata[i];
 		char *unique = NULL;
@@ -417,43 +436,27 @@ static GtkWidget *add_widget_button(struct taskbar_page *p, int section) {
 		}
 		const char *description;
 		char *title = widget_title(name, &description);
-		GtkWidget *labels = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-		GtkWidget *label = gtk_label_new(title);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_box_append(GTK_BOX(labels), label);
-		if (description) {
-			GtkWidget *desc = gtk_label_new(description);
-			gtk_label_set_xalign(GTK_LABEL(desc), 0);
-			gtk_widget_add_css_class(desc, "dim-label");
-			gtk_widget_add_css_class(desc, "tw-caption");
-			gtk_box_append(GTK_BOX(labels), desc);
-		}
-		GtkWidget *button = gtk_button_new();
-		gtk_widget_add_css_class(button, "flat");
-		gtk_button_set_child(GTK_BUTTON(button), labels);
+		GtkWidget *button = add_menu_entry(title, description);
 		struct add_request *r = g_new0(struct add_request, 1);
 		r->p = p;
 		r->section = section;
 		r->name = unique ? unique : g_strdup(name);
 		g_signal_connect_data(button, "clicked", G_CALLBACK(on_add_widget), r,
 			add_request_free, 0);
-		gtk_box_append(GTK_BOX(box), button);
+		g_ptr_array_add(entries, button);
 		g_free(title);
 	}
 	g_ptr_array_unref(candidates);
 	g_ptr_array_unref(used);
 
-	GtkWidget *scroll = gtk_scrolled_window_new();
-	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER,
-		GTK_POLICY_AUTOMATIC);
-	gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 420);
-	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
-	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), box);
-	GtkWidget *popover = gtk_popover_new();
-	gtk_popover_set_child(GTK_POPOVER(popover), scroll);
-	GtkWidget *menu = gtk_menu_button_new();
-	gtk_menu_button_set_label(GTK_MENU_BUTTON(menu), "Add widget…");
-	gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), popover);
+	GtkWidget *code = add_menu_code_entry();
+	struct add_request *r = g_new0(struct add_request, 1);
+	r->p = p;
+	r->section = section;
+	g_signal_connect_data(code, "clicked", G_CALLBACK(on_new_code_widget), r,
+		add_request_free, 0);
+	GtkWidget *menu = add_menu_new(entries, code);
+	g_ptr_array_unref(entries);
 	return menu;
 }
 

@@ -95,6 +95,23 @@ static void on_add(GtkButton *button, gpointer data) {
 	schedule_rebuild(a->p);
 }
 
+/* New code widget: written from a template, opened in the editor, placed here. */
+static void on_new_code_widget(GtkButton *button, gpointer data) {
+	struct name_action *a = data;
+	char *title = add_menu_query(GTK_WIDGET(button));
+	char *name = code_widget_create(a->p->s, title);
+	g_free(title);
+	if (!name) {
+		return;
+	}
+	struct name_action placed = { .p = a->p, .name = g_strconcat("code:", name, NULL) };
+	on_add(button, &placed);
+	g_free(placed.name);
+	settings_status(a->p->s, "A new code widget opened in your editor; the taskbar builds it "
+		"each time you save it");
+	g_free(name);
+}
+
 static void on_settings(GtkButton *button, gpointer data) {
 	struct name_action *a = data;
 	widget_dialog_open(a->p->s, a->name, true);
@@ -143,7 +160,7 @@ static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
 	}
 	g_ptr_array_unref(code);
 
-	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+	GPtrArray *entries = g_ptr_array_new();
 	for (guint i = 0; i < candidates->len; i++) {
 		const char *name = candidates->pdata[i];
 		char *unique = g_strdup(name);
@@ -153,39 +170,20 @@ static GtkWidget *add_button(struct desktop_page *p, GPtrArray *used) {
 		}
 		const char *description;
 		char *title = widget_title(name, &description);
-		GtkWidget *labels = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-		GtkWidget *label = gtk_label_new(title);
-		gtk_label_set_xalign(GTK_LABEL(label), 0);
-		gtk_box_append(GTK_BOX(labels), label);
-		if (description) {
-			GtkWidget *desc = gtk_label_new(description);
-			gtk_label_set_xalign(GTK_LABEL(desc), 0);
-			gtk_widget_add_css_class(desc, "dim-label");
-			gtk_widget_add_css_class(desc, "tw-caption");
-			gtk_box_append(GTK_BOX(labels), desc);
-		}
-		GtkWidget *button = gtk_button_new();
-		gtk_widget_add_css_class(button, "flat");
-		gtk_button_set_child(GTK_BUTTON(button), labels);
+		GtkWidget *button = add_menu_entry(title, description);
 		g_signal_connect_data(button, "clicked", G_CALLBACK(on_add),
 			name_action_new(p, unique), name_action_free, 0);
-		gtk_box_append(GTK_BOX(box), button);
+		g_ptr_array_add(entries, button);
 		g_free(title);
 		g_free(unique);
 	}
 	g_ptr_array_unref(candidates);
 
-	GtkWidget *scroll = gtk_scrolled_window_new();
-	gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER,
-		GTK_POLICY_AUTOMATIC);
-	gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), 420);
-	gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), TRUE);
-	gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), box);
-	GtkWidget *popover = gtk_popover_new();
-	gtk_popover_set_child(GTK_POPOVER(popover), scroll);
-	GtkWidget *menu = gtk_menu_button_new();
-	gtk_menu_button_set_label(GTK_MENU_BUTTON(menu), "Add widget…");
-	gtk_menu_button_set_popover(GTK_MENU_BUTTON(menu), popover);
+	GtkWidget *new_code = add_menu_code_entry();
+	g_signal_connect_data(new_code, "clicked", G_CALLBACK(on_new_code_widget),
+		name_action_new(p, ""), name_action_free, 0);
+	GtkWidget *menu = add_menu_new(entries, new_code);
+	g_ptr_array_unref(entries);
 	return menu;
 }
 

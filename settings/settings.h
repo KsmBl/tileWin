@@ -331,6 +331,16 @@ char *code_widget_title(const char *widget, const char **description);
 /* The Code widgets group of the Taskbar page: the folder, the widgets and whether they compiled. */
 GtkWidget *code_widgets_group(struct settings *s, GtkWidget *content);
 void code_widgets_refresh(GtkWidget *group);
+/* A new code widget from a template, titled title, opened in the editor: its name, or NULL */
+char *code_widget_create(struct settings *s, const char *title);
+
+/* addmenu.c: the popover of Add widget, with a search field and New code widget */
+GtkWidget *add_menu_entry(const char *title, const char *description);
+GtkWidget *add_menu_code_entry(void);
+/* The Add widget button; entries (GtkWidget * of add_menu_entry) are sorted by title. */
+GtkWidget *add_menu_new(GPtrArray *entries, GtkWidget *code);
+/* What was typed in the search field of the popover inside is in, trimmed. */
+char *add_menu_query(GtkWidget *inside);
 /*
  * The Claude Code and Codex widget of older configs (claude, codex:2) are the
  * AI agent usage widget now, one for all accounts: in each layout of the

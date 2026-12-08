@@ -1639,6 +1639,15 @@ test(
 )
 
 test(
+	'settings-add-widget',
+	find_program('settings_add_widget.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [pointer_tool, keyboard_tool],
+	suite: 'gui',
+	timeout: 90,
+)
+
+test(
 	'settings-claude',
 	find_program('settings_claude.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
