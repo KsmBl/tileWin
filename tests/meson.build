@@ -1639,6 +1639,15 @@ test(
 )
 
 test(
+	'showdesktop-fullscreen',
+	find_program('showdesktop_fullscreen.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [keyboard_tool],
+	suite: 'gui',
+	timeout: 60,
+)
+
+test(
 	'settings-gpu',
 	find_program('settings_gpu.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

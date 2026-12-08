@@ -641,6 +641,11 @@ static void arrange_output(struct sway_output *output, int width, int height) {
 
 		if (activated) {
 			struct sway_container *fs = child->current.fullscreen;
+			if (fs && fs->current.tw_minimized && !tw_animate_hides(fs)) {
+				// minimized full screen (Win+D over a video): the desktop shows, and
+				// the window stays full screen for when it comes back
+				fs = NULL;
+			}
 			wlr_scene_node_set_enabled(&child->layers.tiling->node, !fs);
 			wlr_scene_node_set_enabled(&child->layers.fullscreen->node, fs);
 

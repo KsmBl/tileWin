@@ -933,16 +933,26 @@ void tw_place_new_window(struct sway_container *con) {
 
 /* ---------- arranging ---------- */
 
-static list_t *collect_floating_windows(struct sway_workspace *ws) {
+static list_t *collect_windows(struct sway_workspace *ws, bool fullscreen) {
 	list_t *list = create_list();
 	for (int i = 0; i < ws->floating->length; i++) {
 		struct sway_container *c = ws->floating->items[i];
 		if (c->view && !c->pending.tw_minimized &&
-				c->pending.fullscreen_mode == FULLSCREEN_NONE) {
+				(fullscreen || c->pending.fullscreen_mode == FULLSCREEN_NONE)) {
 			list_add(list, c);
 		}
 	}
+	// a window full screen in tile mode, or one that was tiled, is not floating
+	if (fullscreen && ws->fullscreen && ws->fullscreen->view &&
+			!ws->fullscreen->pending.tw_minimized && list_find(list, ws->fullscreen) < 0) {
+		list_add(list, ws->fullscreen);
+	}
 	return list;
+}
+
+/* The windows to arrange: not the minimized ones, nor one full screen. */
+static list_t *collect_floating_windows(struct sway_workspace *ws) {
+	return collect_windows(ws, false);
 }
 
 static void collect_tiling_views(struct sway_container *con, void *data) {
@@ -1131,7 +1141,8 @@ bool tw_show_desktop(struct sway_workspace *ws, char **error) {
 	for (int i = 0; i < root->outputs->length; i++) {
 		struct sway_workspace *shown = output_get_active_workspace(root->outputs->items[i]);
 		if (shown) {
-			list_t *windows = collect_floating_windows(shown);
+			// a window full screen too, a video in a browser: it goes with the others
+			list_t *windows = collect_windows(shown, true);
 			list_cat(visible, windows);
 			list_free(windows);
 		}
