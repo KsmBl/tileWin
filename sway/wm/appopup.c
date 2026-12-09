@@ -49,7 +49,8 @@
  * the focus, in a layer of its own above the taskbar, over a dark sheet. The
  * shortcut again, a click on the darkened rest, or the focus going to another
  * app hides it to the scratchpad, where it keeps running for the next time.
- * Other windows of the same app (a message being written) come up with it.
+ * Its dialogs (saving an attachment) come up with it; another window of the
+ * app (a message being written) sends it back and is a window as any other.
  */
 
 #define MAX_POPUPS 32
@@ -325,12 +326,28 @@ static bool same_app(struct sway_container *con) {
 		con->view->pid > 0 && con->view->pid == popup->view->pid;
 }
 
+/*
+ * A dialog of the popup (saving an attachment, a question): it names the popup
+ * as its owner, or is a dialog of the app by its fixed size. It stays with the
+ * popup, over it. Another window of the app (a message being written, one
+ * opened in a window of its own) is not: it sends the popup back and is a
+ * window as any other.
+ */
+static bool belongs(struct sway_container *con) {
+	if (!same_app(con)) {
+		return false;
+	}
+	struct sway_container *popup = window_of(ap.shown);
+	return view_is_transient_for(con->view, popup->view) ||
+		(con->view->impl->wants_floating && con->view->impl->wants_floating(con->view));
+}
+
 struct wlr_scene_tree *tw_appopup_layer_for(struct sway_container *con) {
 	if (!ap.shown || !ap.layer || !con || !con->view) {
 		return NULL;
 	}
 	struct sway_container *popup = window_of(ap.shown);
-	if (!popup || (con != popup && !same_app(con))) {
+	if (!popup || (con != popup && !belongs(con))) {
 		return NULL;
 	}
 	return ap.layer;
@@ -661,7 +678,7 @@ bool tw_appopup_toggle(const char *name, char **error) {
 	struct sway_seat *seat = input_manager_current_seat();
 	struct sway_container *focused = seat_get_focused_container(seat);
 	if (ap.shown == s && !container_is_scratchpad_hidden(con) && !sliding_out(s) &&
-			(focused == con || same_app(focused))) {
+			(focused == con || belongs(focused))) {
 		hide(s);
 	} else {
 		show(s, con);
@@ -682,10 +699,15 @@ void tw_appopup_view_mapped(struct sway_view *view) {
 			return;
 		}
 	}
-	if (same_app(view->container) && !container_is_floating(view->container)) {
-		// a window of the app shown (a message being written): up with it
-		container_set_floating(view->container, true);
+	if (belongs(view->container)) {
+		// a dialog of the popup: over it, in the middle
+		if (!container_is_floating(view->container)) {
+			container_set_floating(view->container, true);
+		}
 		container_floating_move_to_center(view->container);
+	} else if (same_app(view->container)) {
+		// another window of the app (New message): the popup goes back, out of its way
+		hide(ap.shown);
 	}
 }
 
@@ -728,8 +750,8 @@ void tw_appopup_focus_changed(struct sway_container *con) {
 		return;
 	}
 	struct sway_container *popup = window_of(ap.shown);
-	if (popup && con != popup && !same_app(con)) {
-		hide_soon(); // another app has the focus now
+	if (popup && con != popup && !belongs(con)) {
+		hide_soon(); // another app or another window of it has the focus now
 	}
 }
 
@@ -750,7 +772,7 @@ bool tw_appopup_button(struct sway_node *node, struct wlr_surface *surface, bool
 	while (con && con->pending.parent) {
 		con = con->pending.parent;
 	}
-	if (con && (con == popup || same_app(con))) {
+	if (con && (con == popup || belongs(con))) {
 		return false;
 	}
 	// on the darkened rest: away with it, and the click goes no further; without

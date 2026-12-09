@@ -3,7 +3,8 @@
 # to a key, starts the app and shows its window at its place and size over a
 # darkened screen, sliding in; the key again hides it, it comes back without starting
 # again, a click on the darkened rest hides it, and a window of it that was
-# open already is taken in.
+# open already is taken in; a dialog of it stays over it, another window of the
+# app (New message) sends it back.
 #
 # usage: app_popup.sh <build dir> <source dir>
 set -u
@@ -53,6 +54,22 @@ w = Gtk.Window(title=sys.argv[1])
 w.set_default_size(300, 200)
 w.connect("destroy", Gtk.main_quit)
 w.show_all()
+def compose():
+    # New message: a window of its own of the same app
+    c = Gtk.Window(title="compose")
+    c.set_default_size(400, 300)
+    c.show_all()
+    return True
+def dialog():
+    # a question of the main window: a dialog that names it as its owner
+    d = Gtk.Window(title="question")
+    d.set_transient_for(w)
+    d.set_default_size(200, 100)
+    d.show_all()
+    return True
+import signal
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, compose)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, dialog)
 Gtk.main()
 PY
 cat > "$XDG_DATA_HOME/applications/tw-test-mail.desktop" <<EOT
@@ -134,13 +151,13 @@ window() {
 import json, sys
 def walk(n, scratch):
     scratch = scratch or n.get("name") == "__i3_scratch"
-    if n.get("app_id") == sys.argv[1]:
+    if n.get("app_id") == sys.argv[1] and n.get("name") == sys.argv[2]:
         r = n["rect"]
         print(r["x"], r["y"], r["width"], r["height"], n.get("focused"),
               n.get("visible") and not scratch)
     for c in n.get("nodes", []) + n.get("floating_nodes", []):
         walk(c, scratch)
-walk(json.load(sys.stdin), False)' "$1"
+walk(json.load(sys.stdin), False)' "$1" "${2:-$1}"
 }
 shown() { window twtestmail | grep -q "True True$"; }
 hidden() { window twtestmail | grep -q "False$"; }
@@ -195,6 +212,24 @@ sleep 1
 "$keyboard" key none return >/dev/null 2>&1
 wait_until 5 shown || fail "opening the app from the search did not open it as the popup"
 [ "$(wc -l < "$work/starts")" -eq 1 ] || fail "the search started the app again"
+
+# a dialog of the popup's window comes up over it and the popup stays; a window of
+# its own of the app (New message) sends the popup back and is a window as any other
+mailpid=$(pgrep -f "$work/mailapp.py twtestmail" | head -n 1)
+kill -USR2 "$mailpid"
+question_shown() { window twtestmail question | grep -q "True True$"; }
+wait_until 5 question_shown || fail "the dialog of the popup did not show with the focus"
+shown_behind() { window twtestmail | grep -q "True$"; }
+sleep 1
+shown_behind || fail "a dialog of the popup sent the popup back"
+"$keyboard" key none escape >/dev/null 2>&1
+ipc '[title="^question$"] kill' >/dev/null 2>&1
+ipc '[app_id="^twtestmail$" title="^twtestmail$"] focus' >/dev/null 2>&1
+sleep 0.5
+kill -USR1 "$mailpid"
+compose_shown() { window twtestmail compose | grep -q "True True$"; }
+wait_until 5 compose_shown || fail "the New message window did not show with the focus"
+wait_until 5 hidden || fail "the New message window did not send the popup back"
 
 ipc popup toggle nothing 2>&1 | grep -q '"success": false' ||
 	fail "an unknown popup did not fail"
