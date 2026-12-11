@@ -263,24 +263,45 @@ static uint32_t usage_color(const struct claude_look *st, double used) {
 }
 
 /*
- * On from now at a pace (percent a second): dashed, to the end of the window or
- * to where it runs out; in color, or 0 for the warning colors of where it leads.
+ * On from now where the window is headed (tw_claude_window_ahead): dashed, to
+ * the end of the window or to where it runs out, bent where the sessions running
+ * now are forecast to stop; in color, or 0 for the warning colors of where it leads.
  */
 static void draw_pace(cairo_t *cr, const struct claude_look *st, struct pbox g, time_t start,
-		time_t end, time_t now, time_t over, double used, double pace, uint32_t color) {
-	if (pace <= 0 || now >= over) {
+		time_t end, time_t now, time_t over, double used, const struct tw_claude_window *w,
+		long length, uint32_t color) {
+	if (now >= over || tw_claude_window_ahead(w, length, now, used, over) < 0) {
 		return;
 	}
-	time_t until = over;
-	double at_end = used + pace * (double)(over - now);
-	if (at_end > 100) {
-		until = now + (time_t)((100 - used) / pace);
-		at_end = 100;
+	// the line is straight but for where the burst ends: there, and at its end
+	time_t knots[3];
+	int k = 0;
+	if (w->forecast && w->burst_until > now && w->burst_until < over) {
+		knots[k++] = w->burst_until;
 	}
+	knots[k++] = over;
 	double dash[] = { 4, 3 };
 	cairo_new_path(cr);
 	cairo_move_to(cr, chart_x(g, start, end, now), chart_y(g, used));
-	cairo_line_to(cr, chart_x(g, start, end, until), chart_y(g, at_end));
+	time_t from = now;
+	double was = used;
+	for (int i = 0; i < k && was < 100; i++) {
+		time_t t = knots[i];
+		double v = tw_claude_window_ahead(w, length, now, used, t);
+		if (v >= 100) {
+			// where it runs out in this piece, at its slope
+			double slope = !w->forecast ? tw_claude_window_pace(w, length, now, used) :
+				from < w->burst_until ? w->burst : w->rate;
+			if (slope > 0 && from + (100 - was) / slope < t) {
+				t = from + (time_t)((100 - was) / slope);
+			}
+			v = 100;
+		}
+		cairo_line_to(cr, chart_x(g, start, end, t), chart_y(g, v));
+		was = v;
+		from = t;
+	}
+	double at_end = was;
 	cairo_set_dash(cr, dash, 2, 0);
 	// (see-through it is lost on a dark chart)
 	pd_color(cr, color ? color : usage_color(st, at_end));
@@ -560,9 +581,8 @@ void claude_chart_five_hours(const struct claude_hover *f, const struct claude_c
 			now_color = color;
 			// on at the pace of the window so far, to its reset or where it runs out
 			if (c->five_hour.known && tw_claude_same_window(c->five_hour.resets_at, reset)) {
-				draw_pace(cr, st, g, start, end, c->now, over, now_used,
-					tw_claude_window_pace(&c->five_hour, TW_CLAUDE_FIVE_HOURS, c->now,
-						now_used), 0);
+				draw_pace(cr, st, g, start, end, c->now, over, now_used, &c->five_hour,
+					TW_CLAUDE_FIVE_HOURS, 0);
 			}
 		}
 		// what it came to, at its top
@@ -617,11 +637,10 @@ void claude_chart_five_hours(const struct claude_hover *f, const struct claude_c
 				snprintf(text, sizeof(text), "%s\n%.0f%% used", when, lo);
 			} else if (t > c->now && c->five_hour.known &&
 					tw_claude_same_window(c->five_hour.resets_at, reset) && n > 0 &&
-					tw_claude_window_pace(&c->five_hour, TW_CLAUDE_FIVE_HOURS, c->now,
-						vs[n - 1]) > 0) {
-				double pace = tw_claude_window_pace(&c->five_hour, TW_CLAUDE_FIVE_HOURS,
-					c->now, vs[n - 1]);
-				double ahead = fmin(vs[n - 1] + pace * (double)(t - c->now), 100);
+					tw_claude_window_ahead(&c->five_hour, TW_CLAUDE_FIVE_HOURS, c->now,
+						vs[n - 1], t) >= 0) {
+				double ahead = tw_claude_window_ahead(&c->five_hour, TW_CLAUDE_FIVE_HOURS,
+					c->now, vs[n - 1], t);
 				ys[0] = chart_y(g, ahead);
 				colors[0] = usage_color(st, ahead);
 				snprintf(text, sizeof(text), "%s\nat this pace %.0f%%", when, ahead);
@@ -695,12 +714,13 @@ void claude_chart_week(const struct claude_hover *f, const struct claude_charts 
 		draw_behind(cr, st, g, now_x);
 	}
 	draw_series(cr, g, start, end, ts, vs, n, color, 0x48);
-	// on at the pace of the week so far: dashed, to its end or to where it runs out
-	// (since the week began, or since it was reset by hand: as the flyout's text says)
-	double pace = back == 0 && c->seven_day.known ? tw_claude_window_pace(&c->seven_day,
-		TW_CLAUDE_SEVEN_DAYS, c->now, used) : 0;
-	if (back == 0 && c->now > start) {
-		draw_pace(cr, st, g, start, end, c->now, end, used, pace, 0);
+	// on where the week is headed: dashed, to its end or to where it runs out (as
+	// the flyout's text says)
+	bool heads = back == 0 && c->seven_day.known &&
+		tw_claude_window_ahead(&c->seven_day, TW_CLAUDE_SEVEN_DAYS, c->now, used, end) >= 0;
+	if (heads && c->now > start) {
+		draw_pace(cr, st, g, start, end, c->now, end, used, &c->seven_day,
+			TW_CLAUDE_SEVEN_DAYS, 0);
 	}
 	if (back == 0 && st->resets && c->five_hour.resets_at > c->now &&
 			c->five_hour.resets_at < end) {
@@ -745,8 +765,9 @@ void claude_chart_week(const struct claude_hover *f, const struct claude_charts 
 			ys[0] = chart_y(g, lo);
 			colors[0] = usage_color(st, lo);
 			snprintf(text, sizeof(text), "%s\n%.0f%% used", when, lo);
-		} else if (t > c->now && c->now > start && pace > 0) {
-			double ahead = fmin(used + pace * (double)(t - c->now), 100);
+		} else if (t > c->now && c->now > start && heads) {
+			double ahead = tw_claude_window_ahead(&c->seven_day, TW_CLAUDE_SEVEN_DAYS, c->now,
+				used, t);
 			ys[0] = chart_y(g, ahead);
 			colors[0] = usage_color(st, ahead);
 			snprintf(text, sizeof(text), "%s\nat this pace %.0f%%", when, ahead);
@@ -890,10 +911,10 @@ static double line_value(const struct claude_charts *c, bool week, time_t t, boo
 			value = hi;
 		} else if (t > c->now && n > 0) {
 			const struct tw_claude_window *cur = week ? &c->seven_day : &c->five_hour;
-			double pace = cur->known && tw_claude_same_window(cur->resets_at, reset) ?
-				tw_claude_window_pace(cur, length, c->now, vs[n - 1]) : 0;
-			if (pace > 0) {
-				value = fmin(vs[n - 1] + pace * (double)(t - c->now), 100);
+			double v = cur->known && tw_claude_same_window(cur->resets_at, reset) ?
+				tw_claude_window_ahead(cur, length, c->now, vs[n - 1], t) : -1;
+			if (v >= 0) {
+				value = v;
 				*ahead = true;
 			}
 		}
@@ -917,8 +938,7 @@ static void draw_line_window(cairo_t *cr, const struct claude_look *st, struct p
 	if (n > 0 && c->now >= reset - length && c->now < over) {
 		double used = vs[n - 1];
 		if (cur->known && tw_claude_same_window(cur->resets_at, reset)) {
-			draw_pace(cr, st, g, start, end, c->now, over, used,
-				tw_claude_window_pace(cur, length, c->now, used), line->color);
+			draw_pace(cr, st, g, start, end, c->now, over, used, cur, length, line->color);
 		}
 		*now_x = chart_x(g, start, end, c->now);
 		*now_y = chart_y(g, used);

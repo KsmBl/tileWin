@@ -24,6 +24,11 @@ struct tw_claude_window {
 	// usage was last reset by hand, then at pace_base percent (tw_claude_usage_pace)
 	time_t pace_from;
 	double pace_base;
+	// where it is headed (tw_claude_usage_forecast): at burst percent a second
+	// until burst_until, then at rate; without forecast, at the pace of the window
+	bool forecast;
+	double rate, burst;
+	time_t burst_until;
 };
 
 struct tw_claude_usage {
@@ -167,7 +172,7 @@ extern const struct tw_claude_preset tw_claude_desktop_presets[];
 #define TW_CLAUDE_SEVEN_DAYS (7 * 24 * 3600)
 
 /*
- * How long the window lasts at the pace it was used at since it started:
+ * How long the window lasts at the pace it is headed at (tw_claude_window_ahead):
  * seconds until it is used up, or -1 when it lasts until it resets (or nothing
  * is known yet to tell a pace from). *known is false without values.
  */
@@ -184,8 +189,27 @@ double tw_claude_window_pace(const struct tw_claude_window *window, long length,
  * less is the wobble of sessions a point apart.
  */
 #define TW_CLAUDE_RESET_DROP 5.0
-/* Finds in the history where the pace of each window of u is measured from. */
+/*
+ * Finds in the history where the pace of each window of u is measured from,
+ * and where each is headed (tw_claude_usage_forecast, the sessions not known).
+ */
 void tw_claude_usage_pace(struct tw_claude_usage *u);
+/*
+ * Where each window of u is headed, from its history: the week at the pace of
+ * the last two days (across the reset of the week: its start has little of its
+ * own), or of all the days kept when the last two had none; the 5 hours at the
+ * pace of the last hour while sessions run, and at that of the last two days
+ * (time away included) when none runs. While sessions run and were used in the
+ * last hour, the week goes on at their pace first, until the 5 hours are used
+ * up or reset (two hours at most). sessions: how many run now, -1 not known.
+ */
+void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int sessions);
+/*
+ * What the window will have used at t (after now, when used is used), as
+ * forecast or at its pace; at most 100, -1 when nothing more is to be used.
+ */
+double tw_claude_window_ahead(const struct tw_claude_window *window, long length, time_t now,
+	double used, time_t t);
 /* A span of time, "2 d 4 h", "1 h 12 min", "12 min"; short gives "2d 4h", "1h 12m". */
 void tw_claude_format_span(long seconds, bool brief, char *out, size_t size);
 

@@ -214,6 +214,186 @@ void tw_claude_usage_pace(struct tw_claude_usage *u) {
 	pace_start(points, n, false, &u->five_hour);
 	pace_start(points, n, true, &u->seven_day);
 	free(points);
+	tw_claude_usage_forecast(u, time(NULL), -1);
+}
+
+/* ---------- where the usage is headed ---------- */
+
+#define HOUR 3600
+#define FORECAST_DAYS (2 * 24 * HOUR) // the pace of the week: of the last two days
+#define FORECAST_RECENT HOUR          // the pace of the 5 hours: of the last hour
+#define FORECAST_BURST (2 * HOUR)     // the sessions running go on at their pace at most so long
+
+/*
+ * How much of a kind of window was used from from to now, across its resets:
+ * each window's growth, a window after a reset from 0. A session behind shows
+ * values of an older window, or lower ones of the same: not counted, nor is a
+ * reset by hand. *first is the time of the first point of the kind.
+ */
+static double used_between(const struct tw_claude_point *points, int n, bool week, time_t from,
+		time_t now, time_t *first) {
+	double total = 0, top = 0, dropped_from = 0;
+	time_t reset = 0;
+	*first = 0;
+	for (int i = 0; i < n && points[i].at <= now; i++) {
+		const struct tw_claude_window *p = week ? &points[i].seven_day : &points[i].five_hour;
+		if (!p->known || p->resets_at <= 0) {
+			continue;
+		}
+		double grew = 0;
+		if (!reset) {
+			*first = points[i].at; // where the history starts: nothing known before
+			reset = p->resets_at;
+			top = p->used;
+		} else if (tw_claude_same_window(p->resets_at, reset)) {
+			if (dropped_from > 0 && p->used >= dropped_from - TW_CLAUDE_RESET_DROP) {
+				// back up where it was before the drop: that was a session behind, not
+				// a reset by hand; only what is above it is new
+				grew = p->used > dropped_from ? p->used - dropped_from : 0;
+				top = p->used > dropped_from ? p->used : dropped_from;
+				dropped_from = 0;
+			} else if (p->used > top) {
+				grew = p->used - top;
+				top = p->used;
+			} else if (p->used < top - TW_CLAUDE_RESET_DROP) {
+				dropped_from = top; // reset by hand (or a session behind): it climbs from there
+				top = p->used;
+			}
+		} else if (p->resets_at > reset) {
+			grew = p->used; // a new window, from 0
+			top = p->used;
+			reset = p->resets_at;
+			dropped_from = 0;
+		} else {
+			continue; // an older window: a session behind
+		}
+		if (points[i].at > from) {
+			total += grew;
+		}
+	}
+	return total;
+}
+
+static void forecast_rates(struct tw_claude_window *w, double rate, double burst, time_t until) {
+	w->forecast = true;
+	w->rate = rate > 0 ? rate : 0;
+	w->burst = burst > w->rate ? burst : w->rate;
+	w->burst_until = until;
+}
+
+void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int sessions) {
+	u->five_hour.forecast = u->seven_day.forecast = false;
+	struct tw_claude_point *points = NULL;
+	int n = u->history ? tw_claude_history_read(u->history, &points) : 0;
+	if (n == 0) {
+		free(points);
+		return; // nothing to go by: the pace since the window began
+	}
+	// what is known now, after the last line of the history
+	struct tw_claude_point *grown = realloc(points, (n + 1) * sizeof(*points));
+	if (!grown) {
+		free(points);
+		return;
+	}
+	points = grown;
+	points[n++] = (struct tw_claude_point){ .at = now, .five_hour = u->five_hour,
+		.seven_day = u->seven_day };
+
+	time_t first5, first7;
+	time_t two_days = now - FORECAST_DAYS;
+	double five_days = used_between(points, n, false, two_days, now, &first5);
+	double week_days = used_between(points, n, true, two_days, now, &first7);
+	time_t span5 = first5 ? now - (first5 > two_days ? first5 : two_days) : 0;
+	time_t span7 = first7 ? now - (first7 > two_days ? first7 : two_days) : 0;
+	// the 5 hours: what the sessions used in the last hour (or since the window began)
+	time_t wstart = u->five_hour.resets_at - TW_CLAUDE_FIVE_HOURS;
+	time_t recent_from = now - FORECAST_RECENT;
+	if (recent_from < wstart) {
+		recent_from = wstart;
+	}
+	if (first5 && recent_from < first5) {
+		recent_from = first5;
+	}
+	time_t ignored;
+	double five_recent = used_between(points, n, false, recent_from, now, &ignored);
+	time_t recent_span = now - recent_from;
+	double recent = first5 && recent_span >= 10 * 60 ? five_recent / (double)recent_span : -1;
+
+	if (u->five_hour.known && u->five_hour.resets_at > now && first5) {
+		double average = tw_claude_window_pace(&u->five_hour, TW_CLAUDE_FIVE_HOURS, now,
+			u->five_hour.used);
+		double rate;
+		if (sessions == 0) {
+			// nothing runs: only what comes when one is started again, as the last
+			// two days went, the time away in them
+			rate = span5 >= 6 * HOUR ? five_days / (double)span5 : 0;
+		} else if (recent < 0) {
+			rate = average; // the window just began: what it used so far
+		} else if (recent > 0) {
+			rate = average > 0 ? 0.7 * recent + 0.3 * average : recent;
+		} else {
+			// sessions open, but nothing used for an hour: they go on slower
+			rate = sessions > 0 ? 0.5 * average : 0.25 * average;
+		}
+		forecast_rates(&u->five_hour, rate, 0, now);
+	}
+
+	if (u->seven_day.known && u->seven_day.resets_at > now && first7) {
+		double average = tw_claude_window_pace(&u->seven_day, TW_CLAUDE_SEVEN_DAYS, now,
+			u->seven_day.used);
+		double rate = -1;
+		if (span7 >= 12 * HOUR && week_days >= 1) {
+			rate = week_days / (double)span7; // the last two days, time away and nights in it
+		} else {
+			// nothing of the last two days (a weekend, a break) or too little history:
+			// all the days kept
+			time_t all_from = now - (time_t)tw_usage_history_days() * 24 * HOUR;
+			double all = used_between(points, n, true, all_from, now, &first7);
+			time_t span = now - (first7 > all_from ? first7 : all_from);
+			if (span >= 24 * HOUR && all >= 1) {
+				rate = all / (double)span;
+			}
+		}
+		if (rate < 0) {
+			rate = average; // no history to go by: the week so far
+		}
+		// the sessions running now go on at their pace, while the 5 hours last
+		double burst = 0;
+		time_t until = now;
+		if (sessions != 0 && recent > 0 && five_days > 0 && u->five_hour.known &&
+				u->five_hour.resets_at > now) {
+			double share = week_days / five_days; // the week's points of a point of the 5 hours
+			double five_used = u->five_hour.used < 100 ? u->five_hour.used : 100;
+			double lasts = (100 - five_used) / recent;
+			until = now + (time_t)fmin(fmin(lasts, (double)(u->five_hour.resets_at - now)),
+				(double)FORECAST_BURST);
+			burst = recent * share;
+		}
+		forecast_rates(&u->seven_day, rate, burst, until);
+	}
+	free(points);
+}
+
+double tw_claude_window_ahead(const struct tw_claude_window *window, long length, time_t now,
+		double used, time_t t) {
+	double rate, burst = 0;
+	time_t until = now;
+	if (window->forecast) {
+		rate = window->rate;
+		burst = window->burst;
+		until = window->burst_until;
+	} else {
+		rate = tw_claude_window_pace(window, length, now, used);
+	}
+	if ((rate <= 0 && (burst <= 0 || until <= now)) || used >= 100) {
+		return -1;
+	}
+	if (t <= now) {
+		return used;
+	}
+	double first = until > now ? (double)((t < until ? t : until) - now) : 0;
+	double ahead = used + burst * first + rate * ((double)(t - now) - first);
+	return ahead > 100 ? 100 : ahead;
 }
 
 void tw_claude_usage_finish(struct tw_claude_usage *usage) {
@@ -402,12 +582,21 @@ long tw_claude_window_left(const struct tw_claude_window *window, long length, t
 	if (used >= 100) {
 		return 0;
 	}
-	// the pace since the window started, or since it was reset by hand
-	double pace = tw_claude_window_pace(window, length, now, used);
-	if (pace <= 0) {
+	// as forecast: the sessions running at their pace first, then as the last days
+	// went (without history: the pace since the window started, or its reset by hand)
+	double rate = window->forecast ? window->rate :
+		tw_claude_window_pace(window, length, now, used);
+	double burst = window->forecast ? window->burst : 0;
+	double first = window->forecast && window->burst_until > now ?
+		(double)(window->burst_until - now) : 0;
+	double left;
+	if (burst > 0 && used + burst * first >= 100) {
+		left = (100 - used) / burst;
+	} else if (rate > 0) {
+		left = first + (100 - used - burst * first) / rate;
+	} else {
 		return -1;
 	}
-	double left = (100 - used) / pace;
 	if (now + left >= window->resets_at) {
 		return -1; // lasts until it resets
 	}

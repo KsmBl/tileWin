@@ -26,8 +26,9 @@
  * What it shows of each account:
  *   usage   the share of the window used, with a bar
  *   reset   the time until the window starts over
- *   left    the time until it is used up at the pace since it started (or since
- *           it was reset by hand), or that it lasts until it resets
+ *   left    the time until it is used up at the pace it is headed at (the
+ *           sessions running now, the last two days: tw_claude_usage_forecast),
+ *           or that it lasts until it resets
  */
 #define _GNU_SOURCE
 #include <linux/input-event-codes.h>
@@ -356,6 +357,10 @@ static void from_collected(struct agents_state *st, struct source *s) {
 		}
 	}
 	time_t now = time(NULL);
+	if (s->tool && s->have) {
+		// where the limits are headed, with the sessions that run now
+		tw_claude_usage_forecast(&s->usage, now, s->running);
+	}
 	struct tw_claude_usage agy = { 0 };
 	const struct agent_limit *fullest = NULL, *fullest_five = NULL; // Antigravity: of its charts
 	for (guint i = 0; i < u->limits->len; i++) {

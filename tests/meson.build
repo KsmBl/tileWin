@@ -380,6 +380,18 @@ test(
 )
 
 test(
+	'usage-forecast',
+	executable(
+		'test-usage-forecast',
+		'test_usage_forecast.c',
+		include_directories: sway_inc,
+		link_with: lib_sway_common,
+		dependencies: [jsonc, math, glib],
+	),
+	suite: 'unit',
+)
+
+test(
 	'widgets',
 	executable(
 		'test-widgets',
