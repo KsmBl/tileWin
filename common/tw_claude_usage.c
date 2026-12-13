@@ -223,17 +223,23 @@ void tw_claude_usage_pace(struct tw_claude_usage *u) {
 #define FORECAST_DAYS (2 * 24 * HOUR) // the pace of the week: of the last two days
 #define FORECAST_RECENT HOUR          // the pace of the 5 hours: of the last hour
 #define FORECAST_BURST (2 * HOUR)     // the sessions running go on at their pace at most so long
+// within the two days, what was used counts less the longer ago it was: an hour
+// FORECAST_FADE ago by 1/e (a heavy start of the week, then less, goes by the less)
+#define FORECAST_FADE (12 * HOUR)
+#define FORECAST_RECENT_WEEK (3 * HOUR) // the pace of the sessions in a week alone (no 5 hours)
 
 /*
  * How much of a kind of window was used from from to now, across its resets:
  * each window's growth, a window after a reset from 0. A session behind shows
  * values of an older window, or lower ones of the same: not counted, nor is a
- * reset by hand. *first is the time of the first point of the kind.
+ * reset by hand. *first is the time of the first point of the kind. With fade
+ * (seconds) each growth counts exp(-its age / fade), spread over the time since
+ * the reading before (of it only what is after from), else all of it.
  */
 static double used_between(const struct tw_claude_point *points, int n, bool week, time_t from,
-		time_t now, time_t *first) {
+		time_t now, time_t *first, double fade) {
 	double total = 0, top = 0, dropped_from = 0;
-	time_t reset = 0;
+	time_t reset = 0, before = 0;
 	*first = 0;
 	for (int i = 0; i < n && points[i].at <= now; i++) {
 		const struct tw_claude_window *p = week ? &points[i].seven_day : &points[i].five_hour;
@@ -267,11 +273,28 @@ static double used_between(const struct tw_claude_point *points, int n, bool wee
 		} else {
 			continue; // an older window: a session behind
 		}
-		if (points[i].at > from) {
-			total += grew;
+		time_t at = points[i].at;
+		if (at > from && grew > 0) {
+			// used somewhen since the reading before: spread over that time, as much
+			// of it as is after from (with fade each moment by its age)
+			time_t lo = before > from ? before : from;
+			if (before > 0 && at > before && fade > 0) {
+				total += grew / (double)(at - before) * fade *
+					(exp(-(double)(now - at) / fade) - exp(-(double)(now - lo) / fade));
+			} else if (before > 0 && at > before) {
+				total += grew * (double)(at - lo) / (double)(at - before);
+			} else {
+				total += fade > 0 ? grew * exp(-(double)(now - at) / fade) : grew;
+			}
 		}
+		before = at;
 	}
 	return total;
+}
+
+/* What a span of time counts as when each moment of it fades by its age (used_between). */
+static double faded_span(time_t span, double fade) {
+	return fade * (1 - exp(-(double)span / fade));
 }
 
 static void forecast_rates(struct tw_claude_window *w, double rate, double burst, time_t until) {
@@ -301,8 +324,9 @@ void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int session
 
 	time_t first5, first7;
 	time_t two_days = now - FORECAST_DAYS;
-	double five_days = used_between(points, n, false, two_days, now, &first5);
-	double week_days = used_between(points, n, true, two_days, now, &first7);
+	double five_days = used_between(points, n, false, two_days, now, &first5, 0);
+	double week_days = used_between(points, n, true, two_days, now, &first7, 0);
+	double week_faded = used_between(points, n, true, two_days, now, &first7, FORECAST_FADE);
 	time_t span5 = first5 ? now - (first5 > two_days ? first5 : two_days) : 0;
 	time_t span7 = first7 ? now - (first7 > two_days ? first7 : two_days) : 0;
 	// the 5 hours: what the sessions used in the last hour (or since the window began)
@@ -315,7 +339,7 @@ void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int session
 		recent_from = first5;
 	}
 	time_t ignored;
-	double five_recent = used_between(points, n, false, recent_from, now, &ignored);
+	double five_recent = used_between(points, n, false, recent_from, now, &ignored, 0);
 	time_t recent_span = now - recent_from;
 	double recent = first5 && recent_span >= 10 * 60 ? five_recent / (double)recent_span : -1;
 
@@ -343,12 +367,13 @@ void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int session
 			u->seven_day.used);
 		double rate = -1;
 		if (span7 >= 12 * HOUR && week_days >= 1) {
-			rate = week_days / (double)span7; // the last two days, time away and nights in it
+			// the last two days, time away and nights in it, the last hours the most
+			rate = week_faded / faded_span(span7, FORECAST_FADE);
 		} else {
 			// nothing of the last two days (a weekend, a break) or too little history:
 			// all the days kept
 			time_t all_from = now - (time_t)tw_usage_history_days() * 24 * HOUR;
-			double all = used_between(points, n, true, all_from, now, &first7);
+			double all = used_between(points, n, true, all_from, now, &first7, 0);
 			time_t span = now - (first7 > all_from ? first7 : all_from);
 			if (span >= 24 * HOUR && all >= 1) {
 				rate = all / (double)span;
@@ -368,6 +393,12 @@ void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int session
 			until = now + (time_t)fmin(fmin(lasts, (double)(u->five_hour.resets_at - now)),
 				(double)FORECAST_BURST);
 			burst = recent * share;
+		} else if (sessions != 0 && !u->five_hour.known && first7 &&
+				first7 <= now - FORECAST_RECENT_WEEK) {
+			// a week alone (no 5 hours known): the sessions at the pace of its last hours
+			burst = used_between(points, n, true, now - FORECAST_RECENT_WEEK, now, &ignored, 0) /
+				(double)FORECAST_RECENT_WEEK;
+			until = now + FORECAST_BURST;
 		}
 		forecast_rates(&u->seven_day, rate, burst, until);
 	}

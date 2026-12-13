@@ -197,11 +197,13 @@ void tw_claude_usage_pace(struct tw_claude_usage *u);
 /*
  * Where each window of u is headed, from its history: the week at the pace of
  * the last two days (across the reset of the week: its start has little of its
- * own), or of all the days kept when the last two had none; the 5 hours at the
- * pace of the last hour while sessions run, and at that of the last two days
- * (time away included) when none runs. While sessions run and were used in the
- * last hour, the week goes on at their pace first, until the 5 hours are used
- * up or reset (two hours at most). sessions: how many run now, -1 not known.
+ * own), their last hours counting the most, or of all the days kept when the
+ * last two had none; the 5 hours at the pace of the last hour while sessions
+ * run, and at that of the last two days (time away included) when none runs.
+ * While sessions run and were used in the last hour, the week goes on at their
+ * pace first, until the 5 hours are used up or reset (two hours at most; a week
+ * without 5 hours: at the pace of its last three hours, for two hours).
+ * sessions: how many run now, -1 not known.
  */
 void tw_claude_usage_forecast(struct tw_claude_usage *u, time_t now, int sessions);
 /*

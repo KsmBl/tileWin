@@ -3,11 +3,14 @@
  * of the test's own:
  *  - a week that only began goes on at the pace of the last two days, the end
  *    of the week before included, not at the little of its own few hours;
+ *  - within the two days the last hours count the most: a heavy start of the
+ *    week, then much less, goes on by the less;
  *  - two days without usage (a weekend) go by all the days kept instead;
  *  - the 5 hours go on at the pace of the last hour while sessions run, and
  *    last until they reset when none runs;
  *  - sessions running and used in the last hour take the week on faster first,
- *    until the 5 hours are used up, then as the last two days went;
+ *    until the 5 hours are used up, then as the last two days went; a week
+ *    without 5 hours at the pace of its last three hours, for two hours;
  *  - a session behind (an older value, then back up) is not counted twice;
  *  - without history it is the pace since the window began, as before.
  */
@@ -43,6 +46,11 @@ struct line {
 static void write_history(const struct line *lines, int n) {
 	FILE *f = fopen(path, "w");
 	for (int i = 0; f && i < n; i++) {
+		if (lines[i].five_reset == 0) { // the 5 hours not known
+			fprintf(f, "%lld - - %.1f %lld\n", (long long)lines[i].at, lines[i].week,
+				(long long)lines[i].week_reset);
+			continue;
+		}
 		fprintf(f, "%lld %.1f %lld %.1f %lld\n", (long long)lines[i].at, lines[i].five,
 			(long long)lines[i].five_reset, lines[i].week, (long long)lines[i].week_reset);
 	}
@@ -82,7 +90,7 @@ int main(void) {
 		double old = tw_claude_window_pace(&u.seven_day, TW_CLAUDE_SEVEN_DAYS, now, 2);
 		printf("     start of the week: %.1f%% a day (since it began: %.1f%%)\n",
 			per_day(u.seven_day.rate), per_day(old));
-		check(u.seven_day.forecast && per_day(u.seven_day.rate) > 26 &&
+		check(u.seven_day.forecast && per_day(u.seven_day.rate) > 24 &&
 			per_day(u.seven_day.rate) < 31,
 			"a week just begun goes on at about 30% a day, as the last two days went");
 		bool known;
@@ -108,13 +116,17 @@ int main(void) {
 			"after two days without usage the week goes by all the days kept, 80% in 6 days");
 	}
 
-	// 5 hours begun 2 hours ago: 10% in its first hour, 30% in the last
+	// 5 hours begun 2 hours ago: 10% in its first hour, 30% in the last; the week used
+	// evenly, 7% a day
 	{
 		time_t five = now + 3 * HOUR, week = now + 3 * DAY;
 		int n = 0;
-		lines[n++] = (struct line){ now - 48 * HOUR, 0, now - 43 * HOUR, 20, week };
-		lines[n++] = (struct line){ now - 2 * HOUR, 0, five, 30, week };
-		lines[n++] = (struct line){ now - HOUR, 10, five, 31, week };
+		for (int h = 48; h >= 4; h -= 4) {
+			lines[n++] = (struct line){ now - h * HOUR, 0, now - 43 * HOUR,
+				20 + 7.0 * (48 - h) / 24, week };
+		}
+		lines[n++] = (struct line){ now - 2 * HOUR, 0, five, 33.4, week };
+		lines[n++] = (struct line){ now - HOUR, 10, five, 33.7, week };
 		write_history(lines, n);
 		struct tw_claude_usage u = { .history = path,
 			.five_hour = { true, 40, five }, .seven_day = { true, 34, week } };
@@ -160,9 +172,43 @@ int main(void) {
 			.five_hour = { true, 0, five }, .seven_day = { true, 30, week } };
 		tw_claude_usage_forecast(&u, now, 0);
 		printf("     with a session behind: %.1f%% a day\n", per_day(u.seven_day.rate));
-		// 10 -> 30 over the 40 hours: 12% a day, not 45% (10 + 25 counted again)
-		check(per_day(u.seven_day.rate) > 11 && per_day(u.seven_day.rate) < 13,
+		// 10 -> 30 over the 40 hours, the last 10 the most: about 10% a day, not 30%
+		// (10 + 25 counted again)
+		check(per_day(u.seven_day.rate) > 7 && per_day(u.seven_day.rate) < 14,
 			"a value of a session behind is not counted twice");
+	}
+
+	// a heavy start of the week, then much less: by the less (the last hours count the
+	// most); a week alone (no 5 hours known): the sessions at the pace of its last hours
+	{
+		time_t week = now + 5 * DAY - 4 * HOUR, start = week - 7 * DAY; // begun 52 hours ago
+		int n = 0;
+		// 52% in its first 16 hours, then 0.4% an hour, 1% an hour in the last 3
+		for (time_t t = start + 600; t <= now - 3 * HOUR; t += HOUR) {
+			double used = t < start + 16 * HOUR ? 52.0 * (t - start) / (16 * HOUR) :
+				52 + 0.4 * (t - start - 16 * HOUR) / HOUR;
+			lines[n++] = (struct line){ t, 0, 0, used, week };
+		}
+		double at3 = lines[n - 1].week;
+		lines[n++] = (struct line){ now - 2 * HOUR, 0, 0, at3 + 1, week };
+		lines[n++] = (struct line){ now - HOUR, 0, 0, at3 + 2, week };
+		write_history(lines, n);
+		double used = at3 + 3;
+		struct tw_claude_usage u = { .history = path, .seven_day = { true, used, week } };
+		tw_claude_usage_forecast(&u, now, 0);
+		double old = tw_claude_window_pace(&u.seven_day, TW_CLAUDE_SEVEN_DAYS, now, used);
+		printf("     after a heavy start: %.1f%% a day (since it began: %.1f%%)\n",
+			per_day(u.seven_day.rate), per_day(old));
+		check(per_day(u.seven_day.rate) > 8 && per_day(u.seven_day.rate) < 18 &&
+			per_day(old) > 25,
+			"after a heavy start the week goes on as its last hours went, not as its start");
+		check(u.seven_day.burst <= u.seven_day.rate,
+			"with no session running nothing goes faster first");
+		tw_claude_usage_forecast(&u, now, 1);
+		printf("     a week alone, a session running: %.1f%% a day for %.1f hours\n",
+			per_day(u.seven_day.burst), (u.seven_day.burst_until - now) / 3600.0);
+		check(per_day(u.seven_day.burst) > 20 && u.seven_day.burst_until == now + 2 * HOUR,
+			"a session running takes a week alone on at the pace of its last 3 hours first");
 	}
 
 	// no history: the pace since the window began

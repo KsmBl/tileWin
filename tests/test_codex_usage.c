@@ -310,7 +310,7 @@ int main(void) {
 		check(fabs(pace * 86400 - 30) < 0.5, "the pace since the reset is 30% a day");
 		bool known;
 		long left = tw_claude_window_left(&pu.seven_day, TW_CLAUDE_SEVEN_DAYS, now, &known);
-		check(known && labs(left - 34L * 86400 / 30) < 120,
+		check(known && labs(left - 34L * 86400 / 30) < 900,
 			"at that pace the week is used up in about 27 hours, not lasting until it resets");
 		// an old value of a session that stayed behind, and the usage back above it:
 		// no reset by hand, the pace is that of the whole window
