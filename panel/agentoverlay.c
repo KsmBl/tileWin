@@ -186,28 +186,63 @@ static double quota_pace(const struct agent_overlay_series *l, const struct tw_c
 	return elapsed >= 60 ? fmax(used - base, 0.0) / fmax(elapsed, weekly ? 3600.0 : 60.0) : 0.0;
 }
 
+/*
+ * Where a window is headed: how long until it runs out or resets (*seconds), and
+ * its usage at t; false when nothing more is to be used. As forecast for the
+ * accounts with a history (tw_claude_usage_forecast: the sessions running, the
+ * last two days), else at the pace of the window (Antigravity's readings).
+ */
+static bool quota_ahead(const struct agent_overlay_series *l, const struct tw_claude_window *win,
+		time_t now, long window, bool weekly, time_t t, double *seconds, double *at_t) {
+	double used = CLAMP(win->used, 0.0, 100.0);
+	if (used >= 100.0 || win->resets_at <= now) {
+		return false;
+	}
+	if (win->forecast) {
+		if (tw_claude_window_ahead(win, window, now, used, win->resets_at) < 0) {
+			return false;
+		}
+		bool known;
+		long left = tw_claude_window_left(win, window, now, &known);
+		*seconds = left >= 0 ? (double)left : difftime(win->resets_at, now);
+		*at_t = tw_claude_window_ahead(win, window, now, used, t);
+		return true;
+	}
+	double pace = quota_pace(l, win, now, window, weekly);
+	if (pace <= 0.0) {
+		return false;
+	}
+	*seconds = fmin(difftime(win->resets_at, now), (100.0 - used) / pace);
+	*at_t = fmin(100.0, used + pace * fmax(difftime(t, now), 0.0));
+	return true;
+}
+
 static void quota_forecast(cairo_t *cr, struct pbox box, const struct agent_overlay_series *l,
 		const struct tw_claude_window *win, const struct quota_axis *axis, long window,
 		bool weekly) {
 	time_t now = axis->now;
 	double used = CLAMP(win->used, 0.0, 100.0);
-	double pace = quota_pace(l, win, now, window, weekly);
-	if (used >= 100.0 || pace <= 0.0) {
+	double seconds, ignored;
+	if (!quota_ahead(l, win, now, window, weekly, now, &seconds, &ignored)) {
 		return;
 	}
-	double seconds = fmin(difftime(win->resets_at, now), (100.0 - used) / pace);
-	double end_usage = fmin(100.0, used + pace * seconds);
-	double x = quota_x(box, axis, now), x2 = quota_x(box, axis, now + seconds);
-	double y = quota_y(box, used);
-	double y2 = quota_y(box, end_usage);
+	time_t end = now + (time_t)seconds;
 	cairo_save(cr);
 	const double dot[] = { 0.5, 4.5 };
 	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 	cairo_set_line_width(cr, 2.0);
 	cairo_set_dash(cr, dot, 2, 0);
 	pd_color(cr, l->color);
-	cairo_move_to(cr, x, y);
-	cairo_line_to(cr, x2, y2);
+	cairo_move_to(cr, quota_x(box, axis, now), quota_y(box, used));
+	// bent where the sessions running now are forecast to stop
+	if (win->forecast && win->burst_until > now && win->burst_until < end) {
+		double v;
+		quota_ahead(l, win, now, window, weekly, win->burst_until, &seconds, &v);
+		cairo_line_to(cr, quota_x(box, axis, win->burst_until), quota_y(box, v));
+	}
+	double end_usage;
+	quota_ahead(l, win, now, window, weekly, end, &seconds, &end_usage);
+	cairo_line_to(cr, quota_x(box, axis, end), quota_y(box, end_usage));
 	cairo_stroke(cr);
 	cairo_restore(cr);
 }
@@ -225,17 +260,12 @@ static bool quota_eval_at(const struct agent_overlay_series *l, bool weekly, tim
 		if (weekly_recovery || !cur->known || cur->resets_at <= now || t > cur->resets_at) {
 			return false;
 		}
-		double used = CLAMP(cur->used, 0.0, 100.0);
-		double pace = quota_pace(l, cur, now, window, weekly);
-		if (used >= 100.0 || pace <= 0.0) {
+		double seconds, value;
+		if (!quota_ahead(l, cur, now, window, weekly, t, &seconds, &value) ||
+				difftime(t, now) > seconds) {
 			return false;
 		}
-		double seconds = fmin(difftime(cur->resets_at, now), (100.0 - used) / pace);
-		double dt = difftime(t, now);
-		if (dt > seconds) {
-			return false;
-		}
-		*lo = *hi = fmin(100.0, used + pace * dt);
+		*lo = *hi = value;
 		*forecast = true;
 		return true;
 	}

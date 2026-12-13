@@ -3,6 +3,8 @@
 # folder with a history (no real agent is run or touched):
 #  - the style "together" of before is All agents in one chart (overlay) now:
 #    both named, the five-hour quota at the top of the card, the weekly below it;
+#  - in it, where the week is headed goes by its last two days (much of it used
+#    in them), not by the pace since the week began;
 #  - the chart of the week of one account marks where its 5-hour limit resets;
 #  - Antigravity's groups of models (Gemini, Claude/GPT, Argon) are each on the taskbar
 #    with their own limits;
@@ -73,22 +75,32 @@ trap 'exit 1' INT TERM
 now=$(date +%s)
 # Claude Code: on day 6 of its week (it resets in a day), Codex on day 2 (in five days);
 # the history of each: readings every hour of the last days, the week before too
-history() { # file week_reset five_reset week_used
-	python3 - "$1" "$now" "$2" "$3" "$4" <<'PY'
+# (late: the share of the week's usage that came in its last two days, else evenly)
+history() { # file week_reset five_reset week_used [late]
+	python3 - "$1" "$now" "$2" "$3" "$4" "${5:-}" <<'PY'
 import sys
 path, now, week, five, used = sys.argv[1], *map(int, sys.argv[2:5]), float(sys.argv[5])
+late = float(sys.argv[6]) if sys.argv[6] else None
 W, H = 7 * 86400, 5 * 3600
+def week_used(t, reset):
+    start = reset - W
+    if late is None or reset != week:
+        return min(100, used * (t - start) / (now - (week - W)))
+    turn = now - 2 * 86400
+    if t <= turn:
+        return used * (1 - late) * (t - start) / (turn - start)
+    return used * (1 - late) + used * late * (t - turn) / (now - turn)
 with open(path, "w") as f:
     for t in range(now - 10 * 86400, now - 60, 3600):
         reset = week if t > week - W else week - W  # this week or the one before
         r5 = five - ((five - t - 1) // H) * H       # 5-hour windows one after the other
         used5 = (t - (r5 - H)) / H * 60
-        used7 = min(100, used * (t - (reset - W)) / (now - (week - W)))
+        used7 = week_used(t, reset)
         f.write(f"{t} {used5:.1f} {r5} {used7:.1f} {reset}\n")
 PY
 }
 history "$XDG_STATE_HOME/tileWin/claude-usage/$(echo "$claude" | tr / -).history" \
-	$((now + 86400)) $((now + 3600)) 52
+	$((now + 86400)) $((now + 3600)) 52 0.8
 history "$XDG_STATE_HOME/tileWin/codex-usage/$(echo "$codex" | tr / -).history" \
 	$((now + 5 * 86400)) $((now + 4 * 3600)) 25
 printf '{"oauthAccount": {"emailAddress": "me@example.org"}}\n' > "$claude/.claude.json"
@@ -190,6 +202,22 @@ week_y=$(at Weekly 3)
 [ -n "$five_y" ] && [ -n "$week_y" ] && [ "$week_y" -gt $((five_y + 60)) ] ||
 	fail "the weekly chart is not below the five-hour one ($five_y, $week_y)"
 has Now || fail "the charts do not mark now: $(tr '\n' ' ' < "$work/seen" | head -c 300)"
+# where the week is headed: Claude used 42 of its 52% in the last two days, so it goes
+# on at about 21% a day, not at the 9% a day of the whole week (to about 69% in 20
+# hours, not 59%); the pointer 20 hours after now (the axis: 7 days back, 2 ahead)
+# (the pointer stays while the card is read: hover ends when the tool lets go)
+"$pointer" 1280 900 move $((715 + 10 + 469 * (7 * 24 + 20) / (9 * 24))) $((15 + 290)) wait 4000 \
+	>/dev/null 2>&1 &
+hover=$!
+sleep 1.5
+words 715 15 490 390 > "$work/seen"
+wait "$hover"
+# the value on the row of Claude in the reading under the pointer: "~69%"
+claude_y=$(awk '$1 == "Claude" && $3 < 380 { print $3; exit }' "$work/seen")
+ahead=$(awk -v y="$claude_y" '$1 ~ /^~[0-9]+%$/ && $3 >= y - 5 && $3 <= y + 5 {
+	gsub(/[~%]/, "", $1); print $1; exit }' "$work/seen")
+[ -n "$ahead" ] && [ "$ahead" -ge 64 ] && [ "$ahead" -le 75 ] ||
+	fail "the chart of all agents is not headed as the last two days went (about 69%): ${ahead:-nothing} in $(tr '\n' ' ' < "$work/seen" | head -c 400)"
 
 # ---- a chart of the week of one account: a dashed line where its 5-hour limit resets next
 sed -i 's/^\t\tstyle together/\t\tstyle week/' "$conf"
