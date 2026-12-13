@@ -1,14 +1,19 @@
 #!/bin/sh
 # tilewin-update with stand-ins for GitHub, git, the installer and the password:
 #  source:
-#  - the repository is pulled into a temporary folder, installed from there with
-#    --no-deps, tileWin is restarted after that, and the folder is gone;
+#  - the repository is pulled into a temporary folder, the packages missing for
+#    building it are installed (its tilewin-deps build, through pkexec), then it is
+#    installed from there with --no-deps, tileWin is restarted after that, and
+#    the folder is gone;
 #  - when the build fails there is no restart, a failure is reported, and the
 #    folder is gone all the same;
 #  - without a running tileWin there is nothing to restart;
 #  release:
-#  - nothing happens when the release is what is installed, --force goes on;
-#  - the archive lands in place, checked against its sum, then the restart;
+#  - nothing happens when the release is what is installed but the packages
+#    missing for it (the installed tilewin-deps runtime), --force goes on;
+#  - the packages missing for the archive are installed first (its tilewin-deps
+#    runtime), then it lands in place, checked against its sum, then the restart;
+#  - packages that could not be installed do not stop the update;
 #  - an archive with a wrong sum installs nothing;
 #  - an archive this system lacks libraries for, and a release with no archive,
 #    are built from the source of that tag;
@@ -41,6 +46,9 @@ export TILEWIN_UPDATE_PREFIX=/usr/local
 export TILEWIN_UPDATE_API=file://$work/net/latest.json
 export TILEWIN_UPDATE_GIT=https://example.invalid/tileWin.git
 export TILEWIN_UPDATE_ROOT=$work/root
+# the installed tilewin-deps: says how it was called
+export TILEWIN_UPDATE_DEPS=$work/installed-deps
+printf '#!/bin/sh\necho "installed-deps $* sudo=$TILEWIN_SUDO" >> "$UPDATE_LOG"\n' > "$TILEWIN_UPDATE_DEPS"
 
 # git: "clones" a folder holding an install.sh that says how it was called
 cat > "$work/bin/git" <<EOS
@@ -55,6 +63,12 @@ echo "sudo=\$TILEWIN_SUDO" >> "\$UPDATE_LOG"
 [ ! -e "\$UPDATE_FAIL" ]
 EOI
 chmod +x "\$last/install.sh"
+mkdir -p "\$last/scripts"
+cat > "\$last/scripts/tilewin-deps" <<'EOI'
+#!/bin/sh
+echo "deps \$* sudo=\$TILEWIN_SUDO" >> "\$UPDATE_LOG"
+[ ! -e "\$UPDATE_DEPS_FAIL" ]
+EOI
 EOS
 # tilewinmsg: running or not, and restarts written down
 cat > "$work/bin/tilewinmsg" <<EOS
@@ -94,7 +108,7 @@ exec "\$@"
 EOS
 chmod +x "$work/bin/"*
 PATH=$work/bin:$PATH
-export PATH UPDATE_LOG=$work/log UPDATE_FAIL=$work/fail
+export PATH UPDATE_LOG=$work/log UPDATE_FAIL=$work/fail UPDATE_DEPS_FAIL=$work/deps-fail
 
 left() { find "$work/tmp" -mindepth 1 -maxdepth 1 | wc -l; }
 run() { "$update" "$@" </dev/null > "$work/out" 2>&1; }
@@ -108,6 +122,17 @@ grep -q "^git clone .*--depth 1 .*example.invalid/tileWin.git $work/tmp/tilewin-
 grep -q "^install $work/tmp/tilewin-update\.[^/]*/tileWin --no-deps --prefix /usr/local" "$work/log" ||
 	fail "it was not installed from there: $(cat "$work/log")"
 grep -q "^sudo=pkexec" "$work/log" || fail "without a terminal pkexec does not ask: $(cat "$work/log")"
+[ "$(grep -n '^deps build sudo=pkexec$' "$work/log" | cut -d: -f1)" = \
+		"$(($(grep -n '^install ' "$work/log" | cut -d: -f1) - 1))" ] ||
+	fail "the packages for building were not installed just before: $(cat "$work/log")"
+
+# packages that could not be installed: the build goes on, and says it
+touch "$work/deps-fail"
+: > "$work/log"
+run source || fail "a failed package install stopped the update: $(cat "$work/out")"
+grep -q "could not be installed" "$work/out" || fail "it does not say so: $(cat "$work/out")"
+grep -q "^install " "$work/log" || fail "it did not build after that"
+rm -f "$work/deps-fail"
 [ "$(tail -n 1 "$work/log")" = restart ] || fail "tilewinmsg restart is not the last thing: $(cat "$work/log")"
 [ "$(left)" = 0 ] || fail "the temporary folder is still there: $(ls "$work/tmp")"
 
@@ -139,6 +164,7 @@ make_release() { # <tag> [no-archive]
 	chmod +x "$tree/tilewin/stage/usr/local/bin/tilewin"
 	cp -r "$source_dir/data/tilewin.desktop" "$source_dir/data/"*.pam "$source_dir/data/pam-debian" "$tree/tilewin/data/"
 	cp "$source_dir/scripts/tilewin-system-setup" "$source_dir/scripts/tilewin-pam-setup" "$tree/tilewin/"
+	printf '#!/bin/sh\necho "archive-deps $*" >> "$UPDATE_LOG"\n' > "$tree/tilewin/tilewin-deps"
 	tar -C "$tree" -czf "$work/net/$archive_name" tilewin
 	(cd "$work/net" && sha256sum "$archive_name" > SHA256SUMS)
 	{
@@ -156,6 +182,8 @@ make_release "v$version"
 run release || fail "being up to date is no failure: $(cat "$work/out")"
 grep -q "newest release already" "$work/out" || fail "it does not say it is up to date: $(cat "$work/out")"
 grep -q "$archive_name" "$work/curl.log" && fail "it downloaded what it has"
+grep -q "^installed-deps runtime sudo=pkexec$" "$work/log" ||
+	fail "up to date it did not install what this version lacks: $(cat "$work/log")"
 [ -e "$work/root" ] && fail "it installed what it has"
 
 run release --force || fail "--force failed: $(cat "$work/out")"
@@ -167,6 +195,8 @@ run release || fail "a good release update failed: $(cat "$work/out")"
 [ -x "$work/root/usr/local/bin/tilewin" ] || fail "the archive did not land in place: $(cat "$work/out")"
 [ -s "$work/root/usr/local/share/tileWin/install-log.txt" ] || fail "the list for --uninstall is missing"
 grep -q "^pkexec sh" "$work/log" || fail "the archive was not installed through pkexec: $(cat "$work/log")"
+[ "$(grep -n '^archive-deps runtime$' "$work/log" | cut -d: -f1)" = 1 ] ||
+	fail "the packages of the archive were not installed first: $(cat "$work/log")"
 [ "$(tail -n 1 "$work/log")" = restart ] || fail "no restart after the release: $(cat "$work/log")"
 [ "$(left)" = 0 ] || fail "after a release the temporary folder is still there"
 "$update" check </dev/null > "$work/out" 2>&1

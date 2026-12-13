@@ -74,6 +74,8 @@ chmod +x "$work/bin"/*
 src=$work/src
 mkdir -p "$src/subprojects"
 cp "$source_dir/install.sh" "$src/"
+mkdir -p "$src/scripts"
+cp "$source_dir/scripts/tilewin-deps" "$src/scripts/"
 cp "$source_dir"/subprojects/*.wrap "$src/subprojects/"
 
 install() { # build dir
@@ -88,7 +90,7 @@ check "install.sh goes through on Debian 13" grep -q "tileWin is installed" "$wo
 first=$(grep -m1 "^apt-get install" "$log")
 check "  the list that has to install has no wlroots in it" bash -c "[[ '$first' != *wlroots* ]]"
 check "  it has PAM, for the lock screen" bash -c "[[ ' $first ' == *' libpam0g-dev '* ]]"
-check "  pkexec and polkitd, which Debian 13 has apart" bash -c "[[ ' $first ' == *' pkexec '* && ' $first ' == *' polkitd '* ]]"
+check "  pkexec and polkitd, which Debian 13 has apart" bash -c "grep '^apt-get install' '$log' | grep -qw pkexec && grep '^apt-get install' '$log' | grep -qw polkitd"
 check "  libwlroots-0.20-dev is not asked for" bash -c "! grep -q libwlroots-0.20-dev '$log'"
 check "  what building wlroots takes is installed" \
 	grep -q "^apt-get install -y libseat-dev libdisplay-info-dev libliftoff-dev hwdata .* bison$" "$log"

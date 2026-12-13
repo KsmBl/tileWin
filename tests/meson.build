@@ -125,6 +125,14 @@ test(
 )
 
 test(
+	'deps',
+	find_program('deps.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'unit',
+	timeout: 60,
+)
+
+test(
 	'install-debian',
 	find_program('install_debian.sh'),
 	args: [meson.project_source_root()],

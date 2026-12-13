@@ -16,6 +16,10 @@
 # the windows open. Without a terminal to ask a password in (the settings app),
 # pkexec asks instead of sudo.
 #
+# Each way first installs the packages the new version needs that are missing
+# here (tilewin-deps): what building takes for the source, what running takes for
+# the archive; when the release is installed already, those of this version.
+#
 # Built with -Dself-update=false a package manager owns the files, and this only
 # says what the newest release is.
 set -euo pipefail
@@ -26,6 +30,7 @@ MANAGED='@managed@'
 REPO=${TILEWIN_UPDATE_REPO:-KsmBl/tileWin}
 API=${TILEWIN_UPDATE_API:-https://api.github.com/repos/$REPO/releases/latest}
 GIT_URL=${TILEWIN_UPDATE_GIT:-https://github.com/$REPO.git}
+DEPS=${TILEWIN_UPDATE_DEPS:-'@libexecdir@/tilewin-deps'}
 
 force=0
 restart=1
@@ -83,6 +88,14 @@ root_command() {
 	fi
 }
 
+# the packages that are missing, by the tilewin-deps given (a release older than
+# it has none): only a warning when that fails, the build or ldd says what lacks
+deps() { # <tilewin-deps> build|runtime
+	[ -f "$1" ] || return 0
+	TILEWIN_SUDO=$(root_command) bash "$1" "$2" ||
+		say "Some packages tileWin needs could not be installed; going on"
+}
+
 work=
 cleanup() {
 	if [ -n "$work" ]; then
@@ -101,6 +114,7 @@ from_source() {
 	git clone --quiet --depth 1 ${ref:+--branch "$ref"} "$GIT_URL" "$work/tileWin" ||
 		die "could not pull the repository"
 	cd "$work/tileWin"
+	deps scripts/tilewin-deps build
 	say "Building; this takes a few minutes"
 	TILEWIN_SUDO=$(root_command) TILEWIN_BUILD_DIR=build-release ./install.sh --no-deps \
 		--prefix "$PREFIX" || die "the build failed. If a library is missing, its name is above;
@@ -133,6 +147,7 @@ from_archive() {
 	tar -xzf "$work/$name" -C "$work/unpacked"
 	local top=$work/unpacked/tilewin
 	[ -x "$top/stage$PREFIX/bin/tilewin" ] || die "$name is not a tileWin archive"
+	deps "$top/tilewin-deps" runtime
 	local missing
 	missing=$(ldd "$top/stage$PREFIX/bin/tilewin" 2>/dev/null | grep 'not found' || true)
 	if [ -n "$missing" ]; then
@@ -178,6 +193,7 @@ release)
 	read_release
 	if [ "${tag#v}" = "$VERSION" ] && [ "$force" -eq 0 ]; then
 		say "tileWin $VERSION is the newest release already"
+		deps "$DEPS" runtime
 		exit 0
 	fi
 	say "tileWin $VERSION is installed; the newest release is ${tag#v}"

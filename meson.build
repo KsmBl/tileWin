@@ -241,6 +241,10 @@ scripts_conf.set('bindir', join_paths(prefix, get_option('bindir')))
 scripts_conf.set('version', meson.project_version())
 scripts_conf.set('prefix', prefix)
 scripts_conf.set('managed', get_option('self-update') ? '' : 'yes')
+scripts_conf.set('libexecdir', join_paths(prefix, get_option('libexecdir')))
+# the packages tileWin needs: tilewin-update runs it, when up to date too
+install_data('scripts/tilewin-deps', install_dir: get_option('libexecdir'),
+	install_mode: 'rwxr-xr-x')
 foreach script : ['tilewin-session', 'tilewin-theme', 'tilewin-color-scheme', 'tilewin-app-icons', 'tilewin-update']
 	configure_file(
 		input: 'scripts' / script + '.in',

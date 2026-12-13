@@ -151,6 +151,9 @@ ends up settable only by hand. The `gui` suite starts a nested tileWin and:
 `tests/update.sh` in the unit suite runs `tilewin-update` itself with stand-ins
 for GitHub, git and the password: the temporary folder goes in every case, there
 is a restart only after a good update, and a wrong checksum installs nothing.
+`tests/deps.sh` runs `scripts/tilewin-deps` with a stand-in pacman: only what is
+missing is installed, an optional package removed by hand stays removed, one new
+to the lists is installed.
 
 Debian has no pacman to check against, so two more tests of the unit suite play
 it: `tests/install_debian.sh` runs `install.sh` with stand-ins for apt,
