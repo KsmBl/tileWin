@@ -18,6 +18,8 @@
 #  - an archive this system lacks libraries for, and a release with no archive,
 #    are built from the source of that tag;
 #  check says what is installed and the newest release;
+#  auto (as root, by themselves) installs the archive of a newer release only:
+#  no restart, nothing built (3 when it has to be), not an older one;
 #  built for a package manager it refuses both ways, and check still works.
 #
 # usage: update.sh <build dir> <source dir>
@@ -230,10 +232,34 @@ make_release v99.0 no-archive
 run release || fail "a release without an archive failed: $(cat "$work/out")"
 grep -q "^git clone .*--branch v99.0 " "$work/log" || fail "without an archive it did not build the tag: $(cat "$work/log")"
 
+# auto (root, installing by themselves): the archive of a newer release, no
+# restart, nothing built; an older or the same release is no update
+make_release v99.0
+touch "$work/running"
+: > "$work/log"; rm -rf "$work/root"
+run auto || fail "auto with a newer release failed: $(cat "$work/out")"
+[ -x "$work/root/usr/local/bin/tilewin" ] || fail "auto did not install the archive: $(cat "$work/out")"
+grep -q restart "$work/log" && fail "auto restarted tileWin (it runs as root): $(cat "$work/log")"
+make_release v99.0 no-archive
+: > "$work/log"; rm -rf "$work/root"
+run auto
+rc=$?
+[ $rc = 3 ] || fail "auto without an archive did not end with 3 but $rc: $(cat "$work/out")"
+grep -q "^git " "$work/log" && fail "auto built the source: $(cat "$work/log")"
+[ -e "$work/root" ] && fail "auto without an archive installed something"
+make_release v0.1
+: > "$work/log"; rm -rf "$work/root"
+run auto || fail "auto with an older release failed"
+[ -e "$work/root" ] && fail "auto installed an older release"
+make_release "v$version"
+run auto || fail "auto with the same release failed"
+[ -e "$work/root" ] && fail "auto installed the release that is there"
+make_release v99.0
+
 # owned by a package manager: it says so, touches nothing, and check still works
 sed "s/^MANAGED=.*/MANAGED='yes'/" "$update" > "$work/update-managed"
 chmod +x "$work/update-managed"
-for way in release source; do
+for way in release source auto; do
 	: > "$work/log"; rm -rf "$work/root"
 	if "$work/update-managed" "$way" </dev/null > "$work/out" 2>&1; then
 		fail "a packaged install took the $way way"

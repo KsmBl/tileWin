@@ -49,6 +49,17 @@ static void check_page(const char *query, const char *want) {
 	}
 }
 
+/* A page the start menu does not offer for the query at all. */
+static void check_not_page(const char *query, const char *page) {
+	for (size_t i = 0; i < tw_settings_page_count; i++) {
+		if (strcmp(tw_settings_pages[i].name, page) == 0 &&
+				tw_settings_page_score(&tw_settings_pages[i], query) > 0) {
+			fprintf(stderr, "FAIL: \"%s\" offers %s too\n", query, page);
+			failures++;
+		}
+	}
+}
+
 static void check_format(double value, const char *want) {
 	char buf[64];
 	tw_calc_format(value, buf, sizeof(buf));
@@ -95,6 +106,9 @@ int main(void) {
 	check_page("custom widgets", "taskbar");
 	check_page("system updates", "updates");
 	check_page("update tilewin", "updates"); // its newest release too, on the same page
+	check_page("update", "updates");
+	check_not_page("update", "about"); // (the updates of tileWin were there once)
+	check_not_page("upgrade", "about");
 	check_page("x", NULL);
 	check_page("no such setting", NULL);
 

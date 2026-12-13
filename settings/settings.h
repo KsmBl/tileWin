@@ -150,7 +150,7 @@ void ui_index_entry(const char *page, const char *place, const char *title,
 /* Entries matching every word of the query, best first. Borrowed, free the array. */
 GPtrArray *ui_search(const char *query);
 /* The tileWin group of the Updates page: its newest release or source. */
-void updates_group_new(struct settings *s, GtkWidget *content);
+GtkWidget *updates_group_new(struct settings *s, GtkWidget *content);
 /* The first-run window (tilewin-settings --welcome). */
 void welcome_show(struct settings *s);
 /* A card of a theme for a GtkFlowBox: data "theme" and "title" say which. */

@@ -7,7 +7,8 @@
  *
  *  - what there is now: the state, a bar while installing, each update with
  *    its version now and the new one, Install updates, Check now, Restart;
- *  - Automatic updates: looking for them by itself (updates_check), how often
+ *  - Automatic updates: looking for them by itself (updates_check), tileWin's
+ *    newest release too (tilewin-updates check), how often
  *    (updates_check_every), notifying of new ones (updates_notify), all keys of
  *    taskbar.conf that the taskbar's checks read (panel/updates_auto.c), and
  *    installing them by themselves: a switch of the system
@@ -37,6 +38,7 @@ struct updates_page {
 	GtkWidget *auto_switch, *auto_row;
 	GtkWidget *cache_row, *clean, *weekly_switch, *weekly_row;
 	GtkWidget *history;
+	GtkWidget *tilewin_auto_row; // whether tileWin is installed by itself, and how it went
 	GFileMonitor *monitor;
 	guint reload_id;
 	bool setting; // the switches are being set from the state, not by a click
@@ -209,8 +211,9 @@ static void bytes_words(long long bytes, char *out, size_t size) {
 }
 
 static void fill_list(struct updates_page *p, const char *text, bool installing,
-		const char *current_pkg) {
-	char *key = g_strdup_printf("%d%s\n%s", installing, current_pkg, text ? text : "");
+		const char *current_pkg, const char *tilewin) {
+	char *key = g_strdup_printf("%d%s\n%s\n%s", installing, current_pkg, tilewin,
+		text ? text : "");
 	if (g_strcmp0(key, p->list_text) == 0) {
 		g_free(key);
 		return;
@@ -218,8 +221,20 @@ static void fill_list(struct updates_page *p, const char *text, bool installing,
 	g_free(p->list_text);
 	p->list_text = key;
 	gtk_list_box_remove_all(GTK_LIST_BOX(p->list));
-	char **lines = g_strsplit(text ? text : "", "\n", -1);
 	int n = 0;
+	// tileWin itself first, with where it is installed (not with Install updates)
+	if (*tilewin) {
+		char *what = g_strdup_printf("%s · with Update in the tileWin group below, or by "
+			"itself when Install updates automatically is on", tilewin);
+		GtkWidget *row = ui_row(p->list, "tileWin", what, NULL);
+		if (installing && strcmp(current_pkg, "tileWin") == 0) {
+			gtk_widget_add_css_class(row, "tw-current");
+			set_subtitle(row, "Being installed now");
+		}
+		g_free(what);
+		n++;
+	}
+	char **lines = g_strsplit(text ? text : "", "\n", -1);
 	for (int i = 0; lines[i]; i++) {
 		if (!*lines[i]) {
 			continue;
@@ -286,6 +301,10 @@ static void reload(struct updates_page *p) {
 	bool restart = same_boot(get(st, "restart_boot"));
 	const char *message = get(st, "message"), *pkg = get(st, "current");
 	bool installing = strcmp(state, "installing") == 0;
+	// a newer release of tileWin, unless a package manager updates it
+	bool tilewin_new = strcmp(get(st, "tilewin_new"), "yes") == 0 &&
+		strcmp(get(st, "tilewin_managed"), "yes") != 0;
+	const char *tw_release = get(st, "tilewin_release"), *tw_installed = get(st, "tilewin_installed");
 
 	char *title, *sub;
 	const char *icon = "software-update-available-symbolic";
@@ -293,7 +312,8 @@ static void reload(struct updates_page *p) {
 		title = g_strdup("Looking for updates…");
 		sub = g_strdup("Asking the package manager");
 	} else if (installing) {
-		title = total > 0 ? g_strdup_printf("Installing %d of %d", done, total) :
+		title = strcmp(pkg, "tileWin") == 0 ? g_strdup_printf("Installing tileWin %s…", tw_release) :
+			total > 0 ? g_strdup_printf("Installing %d of %d", done, total) :
 			g_strdup(strcmp(get(st, "phase"), "downloading") == 0 ? "Downloading the updates…" :
 				"Installing the updates…");
 		sub = g_strdup(*pkg ? pkg : "Programs keep running");
@@ -306,9 +326,12 @@ static void reload(struct updates_page *p) {
 		sub = g_strdup(*message ? message : "See ~/.local/state/tileWin/updates/log");
 	} else {
 		char *when = checked ? ago(checked) : NULL;
-		if (count > 0) {
-			title = count == 1 ? g_strdup("An update is available") :
-				g_strdup_printf("%d updates are available", count);
+		int all = count + (tilewin_new ? 1 : 0);
+		if (count == 0 && tilewin_new) {
+			title = g_strdup_printf("tileWin %s is available", tw_release);
+		} else if (all > 0) {
+			title = all == 1 ? g_strdup("An update is available") :
+				g_strdup_printf("%d updates are available", all);
 		} else if (restart) {
 			icon = "system-reboot-symbolic";
 			title = g_strdup("Restart to finish the updates");
@@ -348,7 +371,26 @@ static void reload(struct updates_page *p) {
 	gtk_widget_set_visible(p->restart, restart && count == 0 && !busy);
 
 	char *list = read_file("list");
-	fill_list(p, count > 0 ? list : NULL, installing, pkg);
+	char *tilewin = tilewin_new ? g_strdup_printf("%s → %s", tw_installed, tw_release) :
+		g_strdup("");
+	fill_list(p, count > 0 ? list : NULL, installing, pkg, tilewin);
+	g_free(tilewin);
+	// tileWin by itself: on or off, and why a release was not
+	char *tw_auto;
+	if (strcmp(get(st, "tilewin_managed"), "yes") == 0) {
+		tw_auto = g_strdup("Your package manager updates tileWin, with the system's packages");
+	} else if (!auto_on()) {
+		tw_auto = g_strdup("Off: a new release is only notified of. Install updates "
+			"automatically below installs it too");
+	} else if (*tw_release && strcmp(get(st, "tilewin_auto_failed"), tw_release) == 0) {
+		tw_auto = g_strdup_printf("On, but tileWin %s was not installed by itself%s%s. Update or "
+			"Build it here", tw_release, *message ? ": " : "", *message ? message : "");
+	} else {
+		tw_auto = g_strdup("On: a newer release is installed after the check that finds it, "
+			"then tileWin restarts and your windows stay open");
+	}
+	set_subtitle(p->tilewin_auto_row, tw_auto);
+	g_free(tw_auto);
 	g_free(list);
 
 	p->setting = true;
@@ -451,12 +493,14 @@ GtkWidget *updates_page_new(struct settings *s) {
 	gtk_box_append(GTK_BOX(content), p->bar);
 	p->list = ui_group(content, "Available updates", NULL);
 
-	// tileWin itself: the newest release or source
-	updates_group_new(s, content);
+	// tileWin itself: the newest release or source, and whether it comes by itself
+	GtkWidget *tilewin = updates_group_new(s, content);
+	p->tilewin_auto_row = ui_row(tilewin, "Installed by itself", "", NULL);
 
 	// when it happens by itself
 	GtkWidget *autos = ui_group(content, "Automatic updates",
-		"The taskbar looks for updates in the background, whether the widget is placed or not");
+		"For the system's packages and for tileWin. The taskbar looks for updates in the "
+		"background, whether the widget is placed or not");
 	ui_taskbar_key(s, p->keys, autos, "updates_check", "Look for updates automatically",
 		"The first time a minute and a half after logging in; a failed check again after a "
 		"quarter of an hour", true, 0, 0, 1);
@@ -469,12 +513,15 @@ GtkWidget *updates_page_new(struct settings *s) {
 	ui_taskbar_choice_at(s, p->keys, autos, "updates_check_every", "Check for updates",
 		NULL, every_values, every_labels, 4);
 	ui_taskbar_key(s, p->keys, autos, "updates_notify", "Notify me of new updates",
-		"Once for each set of updates not seen before", true, 0, 0, 1);
+		"Once for each set of updates not seen before, and for each new release of tileWin",
+		true, 0, 0, 1);
 	p->auto_switch = gtk_switch_new();
 	g_signal_connect(p->auto_switch, "state-set", G_CALLBACK(on_auto), p);
 	p->auto_row = ui_row(autos, "Install updates automatically",
-		"After each check that finds some, without asking. Turning it on or off asks for the "
-		"password once; it works for administrators (wheel or sudo) at this computer",
+		"The system's packages and tileWin, after each check that finds some, without asking. "
+		"tileWin restarts afterwards, your windows stay open; a release of it that has to be "
+		"built is left to Build above. Turning it on or off asks for the password once; it "
+		"works for administrators (wheel or sudo) at this computer",
 		p->auto_switch);
 
 	// the package cache

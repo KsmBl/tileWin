@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the system updates by themselves: what tilewin-updates check starts
-# through pkexec when installing them automatically is on. polkit lets this one
+# through pkexec when installing them automatically is on; with "tilewin" the
+# newest release of tileWin (tilewin-update auto), nothing else. polkit lets this one
 # run without the password for administrators at the computer
 # (org.tilewin.updates-auto.rules); it does nothing while that is off, which
 # only root can change (tilewin-updates-root auto on|off).
@@ -9,4 +10,16 @@ if [ ! -e "$flag" ]; then
 	echo "error: installing the updates by themselves is off" >&2
 	exit 1
 fi
-exec /bin/bash "${TILEWIN_UPDATES_ROOT:-@libexecdir@/tilewin-updates-root}" upgrade
+case ${1:-} in
+"")
+	exec /bin/bash "${TILEWIN_UPDATES_ROOT:-@libexecdir@/tilewin-updates-root}" upgrade
+	;;
+tilewin)
+	# tileWin itself: the archive of its newest release, from GitHub alone
+	exec /bin/bash "${TILEWIN_UPDATES_TILEWIN_UPDATE:-@bindir@/tilewin-update}" auto
+	;;
+*)
+	echo "error: unknown: $1" >&2
+	exit 2
+	;;
+esac

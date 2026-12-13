@@ -194,7 +194,7 @@ static void on_source(GtkButton *button, gpointer data) {
 	start_update(data, "source");
 }
 
-void updates_group_new(struct settings *s, GtkWidget *content) {
+GtkWidget *updates_group_new(struct settings *s, GtkWidget *content) {
 	struct updates *u = g_new0(struct updates, 1);
 	u->s = s;
 	GtkWidget *group = ui_group(content, "tileWin",
@@ -235,4 +235,5 @@ void updates_group_new(struct settings *s, GtkWidget *content) {
 	gtk_expander_set_child(GTK_EXPANDER(u->expander), scroll);
 	gtk_widget_set_visible(u->expander, FALSE);
 	gtk_box_append(GTK_BOX(content), u->expander);
+	return group;
 }

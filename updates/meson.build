@@ -1,5 +1,6 @@
 updates_conf = configuration_data()
 updates_conf.set('libexecdir', join_paths(prefix, get_option('libexecdir')))
+updates_conf.set('bindir', join_paths(prefix, get_option('bindir')))
 
 tilewin_updates = configure_file(
 	input: 'tilewin-updates.in',

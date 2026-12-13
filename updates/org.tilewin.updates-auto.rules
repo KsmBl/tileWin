@@ -2,7 +2,9 @@
 // for administrators at the computer, without the password:
 //  - installing them by themselves: tilewin-updates-auto, which installs
 //    nothing while that is off (/etc/tilewin/updates-auto, which only root
-//    makes) and does nothing else;
+//    makes) and does nothing else but install the newest release of tileWin
+//    ("tilewin-updates-auto tilewin": the archive from GitHub, checked against
+//    the sums of the release, nothing the caller hands it);
 //  - cleaning up the package cache: "tilewin-updates-root clean" alone, which
 //    only removes downloaded packages that are not needed (the two newest
 //    versions of each stay). Installing by hand and the other commands of the

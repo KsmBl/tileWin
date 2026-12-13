@@ -3,7 +3,10 @@
 #  - it says what the newest release is when the page is shown;
 #  - Build runs "source", Update runs "release";
 #  - a failure shows in the banner, and Try again runs the same way once more;
-#  - with a package manager owning the files neither button is there.
+#  - with a package manager owning the files neither button is there;
+#  - a newer release of tileWin found by the automatic check is at the top of the
+#    page and with the available updates, and the tileWin group says whether it
+#    is installed by itself; the automatic updates say they include tileWin.
 #
 # usage: settings_update.sh <build dir> <source dir>
 set -u
@@ -165,6 +168,33 @@ sleep 0.5
 sleep 1
 if grep -qE '^(source|release)$' "$work/calls"; then
 	fail "with a package manager a button still ran: $(cat "$work/calls")"
+fi
+
+# a newer release of tileWin found by the automatic check: the page says so at its
+# top, lists it with the updates, and says whether it comes by itself
+rm -f "$work/managed"
+mkdir -p "$XDG_STATE_HOME/tileWin/updates"
+printf '%s\n' state=idle count=0 "checked=$(date +%s)" manager=pacman tilewin_new=yes \
+	tilewin_installed=1.14 tilewin_release=1.15 tilewin_managed=no \
+	> "$XDG_STATE_HOME/tileWin/updates/status"
+: > "$XDG_STATE_HOME/tileWin/updates/list"
+ipc '[title="tileWin Settings"] kill' >/dev/null
+sleep 0.5
+"$settings" --page=updates >/dev/null 2>&1 &
+sleep 3
+ipc '[title="tileWin Settings"] fullscreen enable' >/dev/null
+sleep 2
+if command -v tesseract >/dev/null 2>&1; then
+	grim -g "240,0 1040x800" "$work/page.png"
+	tesseract "$work/page.png" - 2>/dev/null | tr -s ' \n' ' ' > "$work/page.txt"
+	grep -q "tileWin 1.15 is available" "$work/page.txt" ||
+		fail "the top of the page does not name the new release of tileWin: $(head -c 300 "$work/page.txt")"
+	grep -q "with Update in the tileWin group below" "$work/page.txt" ||
+		fail "the available updates do not list tileWin: $(head -c 400 "$work/page.txt")"
+	grep -q "Off: a new release is" "$work/page.txt" ||
+		fail "the tileWin group does not say it is not installed by itself: $(cat "$work/page.txt")"
+	grep -q "For the system's packages and for tileWin" "$work/page.txt" ||
+		fail "the automatic updates do not say they include tileWin"
 fi
 
 ipc -t get_version >/dev/null 2>&1 || fail "tileWin no longer answers"

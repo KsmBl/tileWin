@@ -17,6 +17,10 @@
 #    check that finds updates installs them through tilewin-updates-auto, which
 #    does nothing while it is off; polkit not letting it, or a failure, is not
 #    tried again by itself for the same updates
+#  - tileWin itself: a newer release notified of once (not an older one, not
+#    one a package manager updates); installing by themselves installs it
+#    through the auto helper and restarts tileWin; one that has to be built, or
+#    a failure, is said and not tried again for that release
 #
 # usage: updates_tools.sh <tilewin-updates> <tilewin-updates-root> <tilewin-updates-auto>
 set -u
@@ -96,6 +100,8 @@ export PATH=$bin:$PATH
 export TILEWIN_UPDATES_ROOT=$root_tool TILEWIN_UPDATES_TEST_PATH=$bin
 export TILEWIN_UPDATES_MANAGER=pacman TILEWIN_UPDATES_CACHE=$work/cache
 export TILEWIN_UPDATES_AUTO_HELPER=$auto_tool TILEWIN_UPDATES_AUTO_FLAG=$work/etc/updates-auto
+# tileWin itself not looked at, but where it is tested below (no GitHub asked)
+export TILEWIN_UPDATES_TILEWIN=
 head -c 3000 /dev/zero > "$work/cache/firefox-133.0-1-x86_64.pkg.tar.zst"
 
 value() { # key: from the status file
@@ -306,6 +312,91 @@ bash "$tool" install
 check "Install updates by hand still installs them" 'asked_for "pacman -Syu"'
 bash "$tool" auto off
 check "switched off again" '[ ! -e "$work/etc/updates-auto" ] && bash "$tool" status | grep -qx auto_install=off'
+
+# ---------- tileWin itself ----------
+
+# tilewin-update: "check" says what $work/tw.* say; "auto" (root, through the auto
+# helper) installs the release: $work/tw.auto-rc is how it ends (3: no archive)
+echo 1.14 > "$work/tw.installed"
+echo 1.14 > "$work/tw.release"
+stub tilewin-update "echo \"tilewin-update \$*\" >> '$asked'
+case \$1 in
+check)
+	echo \"installed \$(cat '$work/tw.installed')\"
+	[ -e '$work/tw.managed' ] && echo 'managed yes'
+	echo \"release \$(cat '$work/tw.release')\"
+	;;
+auto)
+	rc=\$(cat '$work/tw.auto-rc' 2>/dev/null || echo 0)
+	[ \"\$rc\" = 0 ] && cp '$work/tw.release' '$work/tw.installed'
+	[ \"\$rc\" = 1 ] && echo 'tilewin-update: could not download the archive'
+	exit \$rc
+	;;
+esac"
+stub tilewinmsg "echo \"tilewinmsg \$*\" >> '$asked'"
+tw() { TILEWIN_UPDATES_TILEWIN=$bin/tilewin-update TILEWIN_UPDATES_TILEWIN_UPDATE=$bin/tilewin-update \
+	bash "$tool" "$@"; }
+answer 2
+: > "$asked"
+tw check
+check "tileWin up to date: nothing said" '[ "$(value tilewin_new)" = no ] && [ "$(value tilewin_release)" = 1.14 ] && [ "$(notifications)" = 0 ]'
+echo 1.15 > "$work/tw.release"
+tw check
+check "a newer release of tileWin: notified once" '[ "$(value tilewin_new)" = yes ] && asked_for "tileWin 1.15 is available" && [ "$(notifications)" = 1 ]'
+check "  and not installed while automatic installing is off" '! asked_for "tilewin-update auto"'
+tw check
+check "  not notified of the same release again" '[ "$(notifications)" = 1 ]'
+echo 1.13 > "$work/tw.release"
+tw check
+check "an older release than what is installed (built from newer source) is no update" '[ "$(value tilewin_new)" = no ]'
+echo 1.15 > "$work/tw.release"
+touch "$work/tw.managed"
+: > "$asked"
+TILEWIN_UPDATES_TILEWIN=$bin/tilewin-update bash "$tool" auto on
+tw check
+check "installed by a package manager: left to it" '! asked_for "tilewin-update auto" && [ "$(value tilewin_managed)" = yes ]'
+rm "$work/tw.managed"
+
+# installed by themselves: tileWin too, then restarted
+: > "$asked"
+tw check
+check "on: a newer release of tileWin is installed by itself, through the auto helper" 'asked_for "tilewin-update auto"'
+check "  then tileWin is restarted, the windows staying open" 'asked_for "tilewinmsg restart"'
+check "  and says it did so" 'asked_for "tileWin updated by itself" && [ "$(value tilewin_new)" = no ] && [ "$(value tilewin_installed)" = 1.15 ]'
+check "  done, idle" '[ "$(value state)" = idle ] && [ -z "$(value current)" ]'
+: > "$asked"
+tw check
+check "  up to date then: not installed again" '! asked_for "tilewin-update auto"'
+# a release without an archive for this computer: left for building by hand, said once
+echo 1.16 > "$work/tw.release"
+echo 3 > "$work/tw.auto-rc"
+: > "$asked"
+tw check --quiet
+check "a release that has to be built is not built by itself, and it says so" 'asked_for "tilewin-update auto" && ! asked_for "tilewinmsg restart" && grep -q "message=tileWin 1.16 has no ready-made archive" "$state/status"'
+: > "$asked"
+tw check
+check "  not tried again for that release" '! asked_for "tilewin-update auto" && [ "$(notifications)" = 0 ]'
+# a failure: its reason, not tried again for that release, for a newer one yes
+echo 1.17 > "$work/tw.release"
+echo 1 > "$work/tw.auto-rc"
+: > "$asked"
+tw check
+check "a failed installation of tileWin says why" 'grep -q "message=tileWin 1.17 could not be installed by itself: tilewin-update: could not download" "$state/status"'
+: > "$asked"
+tw check
+check "  and is not tried again for that release" '! asked_for "tilewin-update auto"'
+echo 1.18 > "$work/tw.release"
+rm -f "$work/tw.auto-rc"
+tw check
+check "  but for a newer one" 'asked_for "tilewin-update auto" && [ "$(value tilewin_installed)" = 1.18 ]'
+# the auto helper: "tilewin" and nothing else
+TILEWIN_UPDATES_TILEWIN_UPDATE=$bin/tilewin-update bash "$auto_tool" anything >/dev/null 2>&1
+rc=$?
+check "the auto helper takes nothing but tilewin" '[ $rc = 2 ]'
+bash "$tool" auto off
+TILEWIN_UPDATES_TILEWIN_UPDATE=$bin/tilewin-update bash "$auto_tool" tilewin >/dev/null 2>&1
+rc=$?
+check "  and installs no tileWin either while it is off" '[ $rc != 0 ]'
 
 # ---------- the root helper and the lock ----------
 

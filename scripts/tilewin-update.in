@@ -7,6 +7,11 @@
 #   tilewin-update source          the newest source: the repository is pulled
 #                                  into a temporary folder and built there
 #   tilewin-update check           says what is installed and the newest release
+#   tilewin-update auto            as root, for installing updates by themselves
+#                                  (tilewin-updates-auto): the newest release's
+#                                  archive when it is newer and runs here, else
+#                                  nothing (exit 3: it has to be built, by hand);
+#                                  no restart, no source built as root
 #
 #   --force        also when the release is what is installed already
 #   --no-restart   leave out "tilewinmsg restart" at the end
@@ -37,7 +42,7 @@ restart=1
 action=
 for arg in "$@"; do
 	case $arg in
-	release|source|check) action=$arg ;;
+	release|source|check|auto) action=$arg ;;
 	--force) force=1 ;;
 	--no-restart) restart=0 ;;
 	-h|--help) sed -n '2,/^set -euo/p' "$0" | sed -e '$d' -e 's/^# \{0,1\}//'; exit 0 ;;
@@ -66,6 +71,12 @@ read_release() {
 	urls=$(printf '%s\n' "$json" | sed -n 's/.*"browser_download_url":[[:space:]]*"\([^"]*\)".*/\1/p')
 	archive=$(printf '%s\n' "$urls" | grep -- "-$(uname -m)-linux\.tar\.gz$" | head -n 1 || true)
 	sums=$(printf '%s\n' "$urls" | grep '/SHA256SUMS$' | head -n 1 || true)
+}
+
+# whether a release is newer than what is installed (not one built from newer source)
+newer() { # version
+	[ "$1" != "$VERSION" ] &&
+		[ "$(printf '%s\n%s\n' "$VERSION" "$1" | sort -V | tail -n 1)" = "$1" ]
 }
 
 restart_tilewin() {
@@ -202,6 +213,19 @@ release)
 		from_source "$tag"
 	fi
 	restart_tilewin
+	say "tileWin ${tag#v} is installed"
+	;;
+auto)
+	# root, through tilewin-updates-auto: what it installs comes from GitHub alone,
+	# checked against the release's sums; nothing is built as root
+	[ "$(id -u)" -eq 0 ] || [ -n "${TILEWIN_UPDATE_ROOT:-}" ] || die "auto is for root"
+	read_release
+	if ! newer "${tag#v}"; then
+		say "tileWin $VERSION is the newest release already"
+		exit 0
+	fi
+	say "tileWin $VERSION is installed; the newest release is ${tag#v}"
+	from_archive || exit 3
 	say "tileWin ${tag#v} is installed"
 	;;
 source)
