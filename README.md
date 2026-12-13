@@ -92,7 +92,7 @@ New lately:
 - **Kernels** built for this computer from kernel.org, with or without live patching, added to the boot menu, loaded with kexec or booted into once, without touching the boot loader's own setup; with automatic updates, security fixes applied live without a restart and each new release built in the background for the next one, shown by the Kernel updates widget.
 - **A settings app** for all of it, so no config file has to be touched. What fails says so in a banner, with a way to try again.
 - **A display manager** of its own, `tilewin-display-manager`: a login screen that looks as that Windows did for each theme, up in a blink, with about fifty settings. It stays off until you turn it on: [docs/display-manager.md](docs/display-manager.md).
-- **Updates** in one step: `tilewin-update` or the About page bring in the newest release or build the newest source, then restart tileWin with your windows open.
+- **Updates** in one step: `tilewin-update` or the Updates page of the settings bring in the newest release or build the newest source, then restart tileWin with your windows open.
 - **Light:** written in C, no CPU use while nothing happens.
 
 Every feature in detail: [docs/features.md](docs/features.md).
@@ -150,7 +150,7 @@ tilewin-update release   # the newest release from GitHub
 tilewin-update source    # the newest source, built in a temporary folder that is deleted afterwards
 ```
 
-The Updates group of the About page in the settings does the same. tileWin is restarted after a good update. The Arch package is updated by building it again instead. The restart keeps your windows open; an updated compositor itself starts with your next login (or now, with `tilewinmsg restart relaunch-apps`).
+The tileWin group of the Updates page in the settings does the same. tileWin is restarted after a good update. The Arch package is updated by building it again instead. The restart keeps your windows open; an updated compositor itself starts with your next login (or now, with `tilewinmsg restart relaunch-apps`).
 
 ## Shortcuts of window mode
 

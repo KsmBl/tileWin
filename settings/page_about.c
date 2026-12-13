@@ -512,6 +512,11 @@ static char *news_markup(const char *item) {
 	return g_string_free(out, FALSE);
 }
 
+static void on_welcome(GtkButton *button, gpointer data) {
+	const char *argv[] = { "tilewin-settings", "--welcome", NULL };
+	g_spawn_async(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
+}
+
 /* What this release brought, from NEWS.md: the taskbar points here after an update. */
 static void news_group_new(GtkWidget *content) {
 	char release[32];
@@ -586,7 +591,11 @@ GtkWidget *about_page_new(struct settings *s) {
 	g_string_append_printf(p->as_text, "%s\n%s\ntileWin %s\n\n", who,
 		pretty ? pretty : "Linux", SWAY_VERSION);
 
-	updates_group_new(s, content);
+	GtkWidget *more = ui_group(content, NULL, NULL);
+	GtkWidget *welcome = gtk_button_new_with_label("Show");
+	g_signal_connect(welcome, "clicked", G_CALLBACK(on_welcome), NULL);
+	ui_row(more, "Welcome window", "The theme, the mode and the keys worth knowing, as at the "
+		"first start", welcome);
 	news_group_new(content);
 
 	struct utsname un;

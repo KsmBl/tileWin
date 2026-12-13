@@ -2,8 +2,8 @@
 #include "settings.h"
 
 /*
- * The Updates group of the About page: the newest release, or the newest source
- * built in a temporary folder. tilewin-update does the work and restarts tileWin
+ * The tileWin group of the Updates page (with the system's packages): the newest
+ * release, or the newest source built in a temporary folder. tilewin-update does the work and restarts tileWin
  * after it; this only starts it and shows what it says. GitHub is asked when the
  * page is shown, not whenever the settings open.
  * TILEWIN_UPDATE_COMMAND is run instead of tilewin-update by the tests.
@@ -194,16 +194,13 @@ static void on_source(GtkButton *button, gpointer data) {
 	start_update(data, "source");
 }
 
-static void on_welcome(GtkButton *button, gpointer data) {
-	const char *argv[] = { "tilewin-settings", "--welcome", NULL };
-	g_spawn_async(NULL, (char **)argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL);
-}
-
 void updates_group_new(struct settings *s, GtkWidget *content) {
 	struct updates *u = g_new0(struct updates, 1);
 	u->s = s;
-	GtkWidget *group = ui_group(content, "Updates",
-		"After an update tileWin restarts by itself. Your windows stay open.");
+	GtkWidget *group = ui_group(content, "tileWin",
+		"tileWin itself, which is not one of the system's packages. After an update tileWin "
+		"restarts by itself; your windows stay open. The packages it needs and lacks are "
+		"installed along with it.");
 	g_signal_connect(group, "map", G_CALLBACK(on_page_shown), u);
 
 	u->release_button = gtk_button_new_with_label("Update");
@@ -238,10 +235,4 @@ void updates_group_new(struct settings *s, GtkWidget *content) {
 	gtk_expander_set_child(GTK_EXPANDER(u->expander), scroll);
 	gtk_widget_set_visible(u->expander, FALSE);
 	gtk_box_append(GTK_BOX(content), u->expander);
-
-	GtkWidget *more = ui_group(content, NULL, NULL);
-	GtkWidget *welcome = gtk_button_new_with_label("Show");
-	g_signal_connect(welcome, "clicked", G_CALLBACK(on_welcome), u);
-	ui_row(more, "Welcome window", "The theme, the mode and the keys worth knowing, as at the "
-		"first start", welcome);
 }

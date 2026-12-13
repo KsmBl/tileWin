@@ -1,6 +1,7 @@
 /*
- * The System updates page: the updates the package manager has for the
- * system, installing them, and when that happens by itself. The System
+ * The Updates page: the updates the package manager has for the system,
+ * installing them, and when that happens by itself; and tileWin's own, the
+ * newest release or source (updates.c), which is none of the system's packages. The System
  * updates widget of the taskbar and the desktop shows the same state and is
  * only a view of it.
  *
@@ -406,9 +407,10 @@ GtkWidget *updates_page_new(struct settings *s) {
 	p->keys = g_ptr_array_new();
 	current = p;
 	GtkWidget *content;
-	GtkWidget *page = ui_page("System updates",
-		"The updates of the system's packages (pacman, apt or dnf). The System updates widget "
-		"on the taskbar or the desktop shows the same and installs them with a click.",
+	GtkWidget *page = ui_page("Updates",
+		"The updates of the system's packages (pacman, apt or dnf), and of tileWin. The System "
+		"updates widget on the taskbar or the desktop shows those of the system and installs "
+		"them with a click.",
 		&content);
 
 	// what there is now
@@ -448,6 +450,9 @@ GtkWidget *updates_page_new(struct settings *s) {
 	gtk_widget_set_margin_top(p->bar, 8);
 	gtk_box_append(GTK_BOX(content), p->bar);
 	p->list = ui_group(content, "Available updates", NULL);
+
+	// tileWin itself: the newest release or source
+	updates_group_new(s, content);
 
 	// when it happens by itself
 	GtkWidget *autos = ui_group(content, "Automatic updates",

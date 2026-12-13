@@ -9,7 +9,7 @@
  *       hide_none yes|no       # nothing on the taskbar while all is up to date
  *   }
  *
- * The widget is a view of the System updates page of the settings: when to
+ * The widget is a view of the Updates page of the settings: when to
  * check and whether to install by themselves is set there, and the taskbar
  * checks on its own (updates_auto.c), placed widget or not. tilewin-updates
  * does the work and writes its state to ~/.local/state/tileWin/updates, which

@@ -86,8 +86,9 @@ const struct tw_settings_page tw_settings_pages[] = {
 		"threads underclock throttle slow down cooler quieter fan heat battery turbo boost "
 		"performance efficient p-core e-core",
 		"computer-symbolic" },
-	{ "updates", "System updates", "update updates upgrade packages package manager pacman apt "
-		"dnf install automatic auto check notify cache clean paccache restart software",
+	{ "updates", "Updates", "update updates upgrade packages package manager pacman apt "
+		"dnf install automatic auto check notify cache clean paccache restart software "
+		"tilewin release newest source build github version system",
 		"software-update-available-symbolic" },
 	{ "kernel", "Kernel", "linux kernel build compile version latest longterm live patching "
 		"livepatch kpatch kexec load boot grub uki efi modules drivers "
@@ -96,7 +97,7 @@ const struct tw_settings_page tw_settings_pages[] = {
 	{ "login", "Login screen", "display manager greeter log in sign in autologin automatic "
 		"password users session lightdm sddm gdm boot start",
 		"system-users-symbolic" },
-	{ "about", "About", "system info fetch version update upgrade release welcome kernel cpu memory logo uwu",
+	{ "about", "About", "system info fetch version welcome news kernel cpu memory logo uwu",
 		"help-about-symbolic" },
 };
 

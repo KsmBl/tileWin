@@ -110,7 +110,7 @@ static const struct tw_widget_option kernel_desktop_look[] = {
 	{ 0 },
 };
 
-/* When to check and whether to install by themselves: the System updates page */
+/* When to check and whether to install by themselves: the Updates page */
 static const struct tw_widget_option opts_updates[] = {
 	{ "ok_fg", "Color when up to date", "e.g. #8a8a8a (grey) by default", NULL },
 	{ "warning_fg", "Color of a waiting restart", "e.g. #e8952a by default", NULL },

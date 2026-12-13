@@ -141,7 +141,7 @@ ends up settable only by hand. The `gui` suite starts a nested tileWin and:
   `fractional-scale-v1`, and clicks its start button there;
 - runs on a clock of its own and checks dark mode by the schedule, and that a
   change by hand lasts until the next start or end;
-- presses the buttons of the Updates group with a stand-in for `tilewin-update`.
+- presses the buttons of the tileWin group of the Updates page with a stand-in for `tilewin-update`.
 
 - starts the display manager with the real greeter and compositor, and a stand-in
   for PAM in a test program that is not installed: a wrong and a right password, a
@@ -196,7 +196,7 @@ git commit -m "Version x.y"
 git push
 ```
 
-It builds with `-Dself-update=false`, so `tilewin-update` and the About page
+It builds with `-Dself-update=false`, so `tilewin-update` and the Updates page
 leave the updating to pacman rather than write over its files.
 
 It needs `grim`, `wl-copy`, `python3` and `dbus-run-session`, and skips itself

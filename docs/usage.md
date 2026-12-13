@@ -10,7 +10,7 @@ tilewin-update release   # the newest release
 tilewin-update source    # the newest source
 ```
 
-The **Updates** group of the About page in the settings does the same with two buttons. There are two ways:
+The **tileWin** group of the **Updates** page in the settings (System), next to the updates of the system's packages, does the same with two buttons. There are two ways:
 
 - **The newest release** from GitHub: its ready-made archive, checked against the `SHA256SUMS` of the release, when this computer has the libraries it needs and tileWin lives in `/usr/local`. Otherwise the source of that release is built instead. Nothing happens when you have it already (`--force` goes on anyway).
 - **The newest source:** the repository is pulled into a temporary folder and built there. The folder is deleted afterwards, also when the build failed.
@@ -165,7 +165,7 @@ The **Kernel updates** widget (taskbar and desktop) shows the state of the autom
 
 ## System updates
 
-The **System updates** page of the settings (System) is where the updates of the system's packages (pacman, apt or dnf) are looked after: what there is, each update with its version now and the new one, **Install updates**, **Check now** and **Restart…** when an installed update wants one, a bar while they are installed, the package cache with **Clean up** and **Clean the cache every week** (pacman's `paccache.timer`), and the last checks.
+The **Updates** page of the settings (System) is where the updates of the system's packages (pacman, apt or dnf) are looked after: what there is, each update with its version now and the new one, **Install updates**, **Check now** and **Restart…** when an installed update wants one, a bar while they are installed, the package cache with **Clean up** and **Clean the cache every week** (pacman's `paccache.timer`), and the last checks.
 
 Under **Automatic updates**:
 - **Look for updates automatically**: the taskbar checks by itself, whether the widget is placed or not, the first time a minute and a half after logging in and then as often as **Check for updates** says (every 6 hours by default, up to once a week); a check that failed (the network away, a mirror down) is tried again after a quarter of an hour.

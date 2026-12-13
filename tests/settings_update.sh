@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Updates group of the About page, with a stand-in for tilewin-update:
+# The tileWin group of the Updates page, with a stand-in for tilewin-update:
 #  - it says what the newest release is when the page is shown;
 #  - Build runs "source", Update runs "release";
 #  - a failure shows in the banner, and Try again runs the same way once more;
@@ -114,7 +114,7 @@ sleep 2.5
 [ ! -e "$work/calls" ] || fail "GitHub was asked before the page was shown: $(cat "$work/calls")"
 ipc '[title="tileWin Settings"] kill' >/dev/null
 sleep 0.5
-"$settings" --page=about >/dev/null 2>&1 &
+"$settings" --page=updates >/dev/null 2>&1 &
 sleep 3
 ipc '[title="tileWin Settings"] fullscreen enable' >/dev/null
 sleep 2
@@ -129,8 +129,8 @@ sys.exit(0 if r > 170 and g < 80 and b < 60 else 1)'
 }
 
 # the buttons of a window that fills the screen
-release_x=1200 release_y=340
-build_x=1207 build_y=395
+release_x=1200 release_y=417
+build_x=1207 build_y=472
 
 : > "$work/calls"
 touch "$work/refuse"
@@ -154,7 +154,7 @@ banner_up && fail "a good update shows a banner"
 touch "$work/managed"
 ipc '[title="tileWin Settings"] kill' >/dev/null
 sleep 0.5
-"$settings" --page=about >/dev/null 2>&1 &
+"$settings" --page=updates >/dev/null 2>&1 &
 sleep 3
 ipc '[title="tileWin Settings"] fullscreen enable' >/dev/null
 sleep 2

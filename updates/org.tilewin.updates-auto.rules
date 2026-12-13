@@ -1,4 +1,4 @@
-// The system updates of tileWin (the System updates page of the settings),
+// The system updates of tileWin (the Updates page of the settings),
 // for administrators at the computer, without the password:
 //  - installing them by themselves: tilewin-updates-auto, which installs
 //    nothing while that is off (/etc/tilewin/updates-auto, which only root

@@ -94,6 +94,7 @@ int main(void) {
 	check_page("efficiency cores", "screensaver");
 	check_page("custom widgets", "taskbar");
 	check_page("system updates", "updates");
+	check_page("update tilewin", "updates"); // its newest release too, on the same page
 	check_page("x", NULL);
 	check_page("no such setting", NULL);
 

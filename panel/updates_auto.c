@@ -1,5 +1,5 @@
 /*
- * The automatic checks for system updates, which the System updates page of
+ * The automatic checks for system updates, which the Updates page of
  * the settings sets in taskbar.conf:
  *
  *   updates_check yes|no       # look for updates by itself (yes)
