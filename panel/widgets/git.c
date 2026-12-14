@@ -21,7 +21,8 @@
  * The reading stays on the last repository it saw. Focusing a browser, an
  * editor or a terminal outside a repository leaves what was there on screen,
  * so a diff can be read on one screen while the outstanding work stays legible
- * on the other.
+ * on the other. Once the window it was seen in is closed, the reading goes, as
+ * when no repository was ever found, until a focused window is in one again.
  *
  * git is asked in the background: one shell that runs two git commands (three
  * once a minute, for the tag) and writes their answers to a pipe the panel
@@ -60,6 +61,7 @@ struct git_state {
 
 	char *repo;      // the repository the reading belongs to, NULL when none
 	char *last_seen; // the last repository a focused window was in
+	int64_t seen_in; // that window: when it is closed, the reading goes
 
 	// what is drawn
 	char *branch, *tag;
@@ -635,12 +637,50 @@ static void follow_focus(struct widget *w) {
 	if (!repo) {
 		return; // not a repository: what is on screen stays
 	}
+	g->seen_in = win->id; // (the same repository in another window: that one now)
 	if (!g->last_seen || strcmp(g->last_seen, repo) != 0) {
 		free(g->last_seen);
 		g->last_seen = repo;
 		git_start(w, g->last_seen);
 	} else {
 		free(repo);
+	}
+}
+
+/* Nothing on screen, as before any repository was found. */
+static void forget_repo(struct widget *w) {
+	struct git_state *g = w->data;
+	if (g->pid > 0) {
+		kill(g->pid, SIGTERM);
+		waitpid(g->pid, NULL, 0);
+		g->pid = 0;
+		loop_remove_fd(w->panel->loop, g->fd);
+		close(g->fd);
+		g->fd = -1;
+		free(g->buf);
+		g->buf = NULL;
+		g->len = g->cap = 0;
+		free(g->pending);
+		g->pending = NULL;
+	}
+	free(g->last_seen);
+	g->last_seen = NULL;
+	free(g->repo);
+	g->repo = NULL;
+	free(g->branch);
+	g->branch = NULL;
+	free(g->tag);
+	g->tag = NULL;
+	g->tag_checked = 0;
+	g->seen_in = 0;
+	widget_set_dirty(w);
+}
+
+/* The window the repository was seen in was closed: the reading goes with it. */
+static void forget_closed(struct widget *w) {
+	struct git_state *g = w->data;
+	if (g->last_seen && g->seen_in && !panel_find_window(w->panel, g->seen_in)) {
+		forget_repo(w);
 	}
 }
 
@@ -651,6 +691,7 @@ static void git_tick(void *data) {
 	if (!w->active) {
 		return;
 	}
+	forget_closed(w);
 	char *before = g->last_seen ? strdup(g->last_seen) : NULL;
 	follow_focus(w); // a cd in the focused window, which is no event of the compositor
 	bool changed = (before == NULL) != (g->last_seen == NULL) ||
@@ -661,17 +702,14 @@ static void git_tick(void *data) {
 		if (stat(g->last_seen, &st) == 0) {
 			git_start(w, g->last_seen);
 		} else { // the repository was removed
-			free(g->last_seen);
-			g->last_seen = NULL;
-			free(g->repo);
-			g->repo = NULL;
-			widget_set_dirty(w);
+			forget_repo(w);
 		}
 	}
 	g->timer = loop_add_timer_lazy(w->panel->loop, g->interval_ms, git_tick, w);
 }
 
 static void git_state_changed(struct widget *w) {
+	forget_closed(w); // (first: the window focused next may be in a repository)
 	follow_focus(w);
 }
 

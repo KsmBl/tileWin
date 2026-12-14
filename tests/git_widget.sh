@@ -3,7 +3,9 @@
 # the branch on the bar. A widget that draws nothing takes no room at all, so
 # the check is that the branch turns up in the pixels of the taskbar: the test
 # makes a repository whose branch has a name no other text on the bar shares,
-# opens a terminal in it, and counts what the bar drew before and after.
+# opens a terminal in it, and counts what the bar drew before and after. The
+# reading stays while another window is focused, and goes when the window of the
+# repository is closed, until a terminal in a repository is focused again.
 #
 # usage: git_widget.sh <build dir> <source dir>
 set -u
@@ -126,14 +128,34 @@ if [ "$resolved" != "widgettestbranch" ]; then
 	fail "the test repository is not on the branch the test expects"
 fi
 
-# with the window gone the reading stays: that is what makes it usable
-"$msg" -s "$work/ipc.sock" kill >/dev/null 2>&1
+# the window of the repository, to close it later
+focused_id() {
+	"$msg" -s "$work/ipc.sock" -t get_tree | python3 -c '
+import json, sys
+def walk(n):
+    if n.get("focused") and n.get("type") in ("con", "floating_con"):
+        print(n["id"]); sys.exit()
+    for c in n.get("nodes", []) + n.get("floating_nodes", []):
+        walk(c)
+walk(json.load(sys.stdin))'
+}
+repo_window=$(focused_id)
+# a terminal outside a repository
+open_terminal() { # dir
+	"$msg" -s "$work/ipc.sock" exec "sh -c 'cd $1 && exec xfce4-terminal --disable-server'" >/dev/null 2>&1
+	sleep 5
+}
+mkdir -p "$work/plain"
+
+# focusing a window outside a repository the reading stays: that is what makes it usable
+open_terminal "$work/plain"
+[ "$(focused_id)" != "$repo_window" ] || fail "the second terminal did not get the focus"
 sleep 3
-shot_area "$work/gone.png"
-kept=$("$count" "$work/gone.png" $area_x $area_y $area_width $area_height)
-echo "after the window closed the bar still drew $kept pixels there"
+shot_area "$work/away.png"
+kept=$("$count" "$work/away.png" $area_x $area_y $area_width $area_height)
+echo "with a terminal outside the repository focused the bar still drew $kept pixels there"
 if [ "$kept" -le "$empty" ]; then
-	fail "the reading was dropped as soon as the window went; it should stay"
+	fail "the reading was dropped when the focus went elsewhere; it should stay"
 fi
 
 # committed, the tree is clean: the lines added go from the bar; changed
@@ -155,9 +177,28 @@ if [ "$changed" -le "$clean" ]; then
 	fail "lines added to a clean tree did not show up ($changed pixels, $clean clean)"
 fi
 
+# the window of the repository closed: the reading goes, as with no repository
+"$msg" -s "$work/ipc.sock" "[con_id=$repo_window] kill" >/dev/null 2>&1
+sleep 3
+shot_area "$work/closed.png"
+closed=$("$count" "$work/closed.png" $area_x $area_y $area_width $area_height)
+echo "with the window of the repository closed the bar drew $closed pixels there"
+if [ "$closed" -gt "$empty" ]; then
+	fail "the reading stayed after the window of the repository was closed ($closed pixels, $empty without)"
+fi
+# the next terminal focused in a repository is found again
+open_terminal "$repo"
+sleep 3
+shot_area "$work/again.png"
+again=$("$count" "$work/again.png" $area_x $area_y $area_width $area_height)
+echo "with a terminal in the repository focused again the bar drew $again pixels there"
+if [ "$again" -le "$empty" ]; then
+	fail "a terminal focused in a repository after that was not found"
+fi
+
 if [ "$failures" -gt 0 ]; then
 	echo "$failures check(s) failed"
 	exit 1
 fi
-echo "the git widget follows the focused window and keeps what it found"
+echo "the git widget follows the focused window, keeps what it found while its window is open"
 exit 0
