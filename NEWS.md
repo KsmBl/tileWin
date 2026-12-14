@@ -5,6 +5,18 @@ the version that is installed, and the taskbar points to it once after an
 update. Each section starts with "## " and the version, each change is a line
 of its own starting with "- ", its name in **bold**.
 
+## 1.15
+
+- **One Updates page** in the settings for the system's packages and for tileWin itself: its newest release or source next to the available updates, no longer on the About page.
+- **Automatic updates include tileWin:** each check also looks for a newer release, notified once; with **Install updates automatically** on, its archive is installed by itself (checked against the release's sums) and tileWin restarts with your windows open. A release that has to be built is left to **Build**.
+- **Updates bring the packages they need:** `tilewin-update` and `./install.sh` install what a new version needs and the computer lacks (pacman-contrib for the updates widget, for example); an optional package you removed stays removed.
+- **AI agent usage forecast:** where a limit is headed goes by your last two days, the last hours counting the most, across the reset of the week, and by the sessions running now; the 5 hours by the last hour while sessions run. The charts, the chart of all agents in one and the time left all follow it.
+- **Desktop widgets:** **Remove widget** in the right-click menu of a card takes it off the desktop and out of the config.
+- **Status icons settings:** the icons are dragged into their order, and the gear of each opens the settings of its widget.
+- **Check for updates** offers every 15 and every 30 minutes.
+- **Git widget:** it goes when the window of its repository is closed, until a window in a repository is focused again.
+- **Fixes:** another window of an app shown as a popup (New message in Thunderbird) sends the popup back instead of opening under it; searching "update" in Start finds the Updates page.
+
 ## 1.14
 
 - **Status icons widget:** network, Bluetooth, volume and battery (and brightness, if you like) in one widget. Its settings tick which icons it shows and move them in their order, and choose whether a click opens **one popup for all** (quick settings) or **a popup for each icon**. On the desktop it is a line for each icon or big icons in a row. The default taskbar and the themes use it.
