@@ -571,6 +571,15 @@ list_t *taskbar_window_menu(struct panel *panel, struct pwindow *win) {
 	}
 	list_add(items, transparency);
 
+	// for an app that draws its own title bar: tileWin's instead, for all its
+	// windows from now on (the compositor's window-bar list)
+	if (win->own_frame || win->tilewin_bar) {
+		snprintf(cmd, sizeof(cmd), "[con_id=%lld] window_bar toggle", (long long)win->id);
+		struct menu_item *bar = menu_item_new("Use the tileWin window bar", cmd);
+		bar->checked = win->tilewin_bar;
+		list_add(items, bar);
+	}
+
 	// started minimized after logging in, once the computer is quiet (idlestart.c)
 	if (entry) {
 		char *toggle = format_str("panel idlestart toggle %s", entry->id);

@@ -743,6 +743,13 @@ static void ipc_json_describe_container(struct sway_container *c, json_object *o
 	json_object_object_add(object, "urgent", json_object_new_boolean(urgent));
 	json_object_object_add(object, "sticky", json_object_new_boolean(c->is_sticky));
 	json_object_object_add(object, "above", json_object_new_boolean(c->tw.above));
+	if (c->view) {
+		// the app asked to draw its own frame; and whether it gets tileWin's instead
+		json_object_object_add(object, "client_decorations",
+			json_object_new_boolean(c->view->wants_csd));
+		json_object_object_add(object, "tilewin_window_bar",
+			json_object_new_boolean(tw_windowbar_forced(c->view)));
+	}
 	json_object_object_add(object, "minimized", json_object_new_boolean(c->pending.tw_minimized));
 	// the window a dialog belongs to: the taskbar leaves the dialog out, as Windows does
 	struct sway_view *owner = NULL;

@@ -615,6 +615,11 @@ bool tw_power_is_saver_client(struct wl_client *client);
 void tw_power_fini(void);
 
 
+/* windowbar.c: tileWin's window bar for apps that draw their own ("window_bar") */
+bool tw_windowbar_forced(struct sway_view *view);
+/* want 1 on the list, 0 off, -1 the other way round; all its windows follow. */
+bool tw_windowbar_set(struct sway_view *view, int want, char **error);
+
 /* appopup.c: apps that come and go with a shortcut ("popup toggle <name>", popups.conf) */
 bool tw_appopup_toggle(const char *name, char **error);
 /* The layer a window of the popup shown is arranged in, NULL for the usual one. */

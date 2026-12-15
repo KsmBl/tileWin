@@ -88,6 +88,7 @@ struct sway_view {
 	int natural_width, natural_height;
 
 	bool using_csd;
+	bool wants_csd; // the app asked to draw its own frame (it may not get to)
 
 	struct timespec urgent;
 	bool allow_request_urgent;

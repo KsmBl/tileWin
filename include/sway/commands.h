@@ -135,6 +135,7 @@ sway_cmd cmd_screensaver_command;
 sway_cmd cmd_screensaver_lock;
 sway_cmd cmd_focus_priority;
 sway_cmd cmd_end_task;
+sway_cmd cmd_window_bar;
 sway_cmd cmd_type_key;
 sway_cmd cmd_type_text;
 sway_cmd cmd_not_responding;

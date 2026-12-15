@@ -537,10 +537,20 @@ void view_set_csd_from_server(struct sway_view *view, bool enabled) {
 void view_update_csd_from_client(struct sway_view *view, bool enabled) {
 	sway_log(SWAY_DEBUG, "View %p updated CSD to %i", view, enabled);
 	struct sway_container *con = view->container;
-	if (enabled && con && tw_appopup_owns(con)) {
-		// an app popup has no frame: the app is asked again to leave its own off
+	if (view->wants_csd != enabled && con) {
+		view->wants_csd = enabled;
+		ipc_event_window(con, "decoration"); // the taskbar's window menu offers tileWin's bar
+	}
+	view->wants_csd = enabled;
+	if (enabled && ((con && tw_appopup_owns(con)) || tw_windowbar_forced(view))) {
+		// an app popup has no frame, and an app on the window-bar list
+		// (windowbar.c) tileWin's: the app is asked again to leave its own off
 		view_set_csd_from_server(view, false);
 		view->using_csd = false;
+		if (con && con->pending.border == B_CSD) {
+			con->pending.border = con->saved_border != B_CSD ?
+				con->saved_border : config->floating_border;
+		}
 		return;
 	}
 	if (enabled && con && con->pending.border != B_CSD) {

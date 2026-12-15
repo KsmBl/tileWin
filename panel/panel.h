@@ -176,6 +176,8 @@ struct pwindow {
 	char *identifier; // foreign toplevel identifier
 	int pid;
 	bool focused, urgent, minimized, maximized, floating, above, fullscreen;
+	bool own_frame;   // the app asked to draw its own title bar (client-side decorations)
+	bool tilewin_bar; // ...and gets tileWin's instead (window_bar, windowbar.c)
 	int order; // creation order
 	int64_t parent; // the window it is a dialog of, 0 for none
 	int x, y, width, height; // its frame, title bar included, on its output

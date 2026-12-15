@@ -1105,6 +1105,32 @@ struct cmd_results *cmd_end_task(int argc, char **argv) {
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }
 
+/*
+ * "window_bar tilewin|app|toggle": the app of the window gets tileWin's title
+ * bar instead of drawing its own, or its own again (windowbar.c).
+ */
+struct cmd_results *cmd_window_bar(int argc, char **argv) {
+	struct cmd_results *error = NULL;
+	if ((error = checkarg(argc, "window_bar", EXPECTED_EQUAL_TO, 1))) {
+		return error;
+	}
+	int want = strcasecmp(argv[0], "tilewin") == 0 ? 1 :
+		strcasecmp(argv[0], "app") == 0 ? 0 :
+		strcasecmp(argv[0], "toggle") == 0 ? -1 : -2;
+	if (want == -2) {
+		return cmd_results_new(CMD_INVALID, "Expected 'window_bar tilewin|app|toggle'");
+	}
+	struct sway_container *con = target_window();
+	if (!con) {
+		return cmd_results_new(CMD_FAILURE, "No window whose app to change");
+	}
+	char *err = NULL;
+	if (!tw_windowbar_set(con->view, want, &err)) {
+		return result_from_error(err);
+	}
+	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
 /* Decodes one UTF-8 character at *p, advancing it; 0 at the end or on a broken sequence. */
 static uint32_t next_utf8(const char **p) {
 	const unsigned char *s = (const unsigned char *)*p;

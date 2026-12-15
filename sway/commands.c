@@ -214,6 +214,7 @@ static const struct cmd_handler command_handlers[] = {
 	{ "type_text", cmd_type_text },
 	{ "unmark", cmd_unmark },
 	{ "urgent", cmd_urgent },
+	{ "window_bar", cmd_window_bar },
 	{ "wm_mode", cmd_wm_mode },
 };
 

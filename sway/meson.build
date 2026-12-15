@@ -35,6 +35,7 @@ sway_sources = files(
 	'wm/pause.c',
 	'wm/peek.c',
 	'wm/appopup.c',
+	'wm/windowbar.c',
 	'wm/pointer.c',
 	'wm/screens.c',
 	'wm/file_dialogs.c',
