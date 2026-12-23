@@ -431,6 +431,22 @@ void bar_run_command(struct panel *panel, const char *command, const char *conte
 	free(cmd);
 }
 
+list_t *widget_menu_with_own(struct widget *w, list_t *items) {
+	list_t *own = w && w->impl && w->impl->menu_items ? w->impl->menu_items(w) : NULL;
+	if (!own || own->length == 0) {
+		if (own) {
+			list_free(own);
+		}
+		return items;
+	}
+	list_add(own, menu_item_separator());
+	for (int i = 0; i < items->length; i++) {
+		list_add(own, items->items[i]);
+	}
+	list_free(items); // the items themselves are own's now
+	return own;
+}
+
 static list_t *default_taskbar_menu(struct panel *panel) {
 	list_t *items = panel_named_menu(panel, "taskbar");
 	if (items) {
@@ -502,7 +518,8 @@ static void bar_pointer_button(struct psurface *s, double x, double y,
 		if (w->menu) {
 			menu_open(panel, w->menu, false, anchor, NULL);
 		} else {
-			menu_open(panel, default_taskbar_menu(panel), true, anchor, NULL);
+			menu_open(panel, widget_menu_with_own(w, default_taskbar_menu(panel)), true,
+				anchor, NULL);
 		}
 	}
 }
@@ -674,6 +691,8 @@ void bar_handle_panel_command(struct panel *panel, const char *args) {
 		}
 	} else if (strcmp(cmd, "desktop") == 0) {
 		desktop_handle_command(panel, argc - 1, argv + 1);
+	} else if (strcmp(cmd, "codewidget") == 0) {
+		code_widget_command(panel, argc - 1, argv + 1);
 	} else if (strcmp(cmd, "note") == 0) {
 		notes_command(panel, argc - 1, argv + 1);
 	} else if (strcmp(cmd, "network") == 0 && output) {
