@@ -242,7 +242,7 @@ static bool module_load(struct module *m) {
 		return false;
 	}
 	const struct tw_widget_class *cls = dlsym(handle, "tw_widget_class");
-	if (!cls || cls->api != TW_WIDGET_API) {
+	if (!cls || cls->api < 1 || cls->api > TW_WIDGET_API) {
 		set_error(m, !cls ? "It has no TW_WIDGET_CLASS" :
 			"It was written for another version of tilewin-widget.h");
 		dlclose(handle);
@@ -829,6 +829,43 @@ static bool code_scroll(struct widget *w, struct psurface *s, struct hotspot *hs
 	return true;
 }
 
+/* A build for api 1 has a shorter class: what api 2 added is not there to read. */
+static bool has_menu(const struct tw_widget *t) {
+	return t->cls && t->cls->api >= 2 && t->cls->menu;
+}
+
+struct tw_menu {
+	struct tw_widget *t;
+	list_t *items;
+};
+
+static list_t *code_menu_items(struct widget *w) {
+	struct tw_widget *t = w->data;
+	if (!t || !has_menu(t)) {
+		return NULL;
+	}
+	struct tw_menu menu = { .t = t, .items = create_list() };
+	CALL(t, t->cls->menu(t, t->state, &menu));
+	return menu.items;
+}
+
+void code_widget_command(struct panel *panel, int argc, char **argv) {
+	if (argc < 3 || strcmp(argv[1], "menu") != 0) {
+		return;
+	}
+	int id = atoi(argv[2]);
+	struct tw_widget *t;
+	wl_list_for_each(t, &cw.instances, link) {
+		if (t->w && t->w->name && strcmp(t->w->name, argv[0]) == 0 && has_menu(t)) {
+			if (t->cls->menu_chosen) {
+				CALL(t, t->cls->menu_chosen(t, t->state, id));
+			}
+			widget_set_dirty(t->w);
+			return;
+		}
+	}
+}
+
 static char *code_tooltip(struct widget *w, struct hotspot *hs) {
 	struct tw_widget *t = w->data;
 	if (!t->cls) {
@@ -861,6 +898,7 @@ const struct widget_impl widget_code = {
 	.tooltip = code_tooltip,
 	.set_active = code_set_active,
 	.draw_gadget = code_draw_gadget,
+	.menu_items = code_menu_items,
 };
 
 /* ---------- what a widget's code can ask of tileWin (tilewin-widget.h) ---------- */
@@ -945,6 +983,23 @@ API double tw_widget_text_width(struct tw_widget *t, cairo_t *cr, const char *te
 
 API const char *tw_widget_option(struct tw_widget *t, const char *key, const char *fallback) {
 	return t && key ? widget_conf(t->w, key, fallback) : fallback;
+}
+
+API void tw_menu_add(struct tw_menu *menu, const char *label, int id, bool checked) {
+	if (!menu || !label || !menu->t->w) {
+		return;
+	}
+	char *cmd = format_str("panel codewidget %s menu %d", menu->t->w->name, id);
+	struct menu_item *item = menu_item_new(label, cmd);
+	free(cmd);
+	item->checked = checked;
+	list_add(menu->items, item);
+}
+
+API void tw_menu_separator(struct tw_menu *menu) {
+	if (menu) {
+		list_add(menu->items, menu_item_separator());
+	}
 }
 
 API void tw_widget_command(struct tw_widget *t, const char *command) {

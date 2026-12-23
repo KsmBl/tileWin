@@ -620,7 +620,7 @@ static void desk_menu(struct desk_surface *ds, double x, double y) {
 	list_add(items, menu_item_new("Remove widget", cmd));
 	free(cmd);
 	menu_items_default_icons(items);
-	menu_open(panel, items, true, anchor, NULL);
+	menu_open(panel, widget_menu_with_own(w, items), true, anchor, NULL);
 }
 
 static void desk_button(struct psurface *s, double x, double y, uint32_t button, bool pressed) {

@@ -334,6 +334,11 @@ struct widget_impl {
 	bool (*press)(struct widget *w, struct psurface *s, struct hotspot *hs, double x, double y);
 	void (*drag)(struct widget *w, struct psurface *s, double x, double y);
 	bool (*drop)(struct widget *w, struct psurface *s, double x, double y);
+	/*
+	 * Entries of its own for the top of its right-click menu, struct menu_item *;
+	 * NULL for none. The caller frees them.
+	 */
+	list_t *(*menu_items)(struct widget *w);
 };
 
 struct widget {
@@ -421,6 +426,10 @@ extern const struct widget_impl widget_wifiradar;
 extern const struct widget_impl widget_code;
 /* widgets/code.c: widgets written in C in ~/.config/tileWin/widgets, compiled as they change */
 void code_widgets_init(struct panel *panel);
+/* "panel codewidget <widget> menu <id>": an entry of its own menu was chosen. */
+void code_widget_command(struct panel *panel, int argc, char **argv);
+/* The widget's own entries, a separator and then items, in one list for menu_open. */
+list_t *widget_menu_with_own(struct widget *w, list_t *items);
 
 /* ---------- panel ---------- */
 
