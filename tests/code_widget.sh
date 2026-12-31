@@ -1,8 +1,8 @@
 #!/bin/bash
 # Code widgets (panel/widgets/code.c): C files of ~/.config/tileWin/widgets that
 # the taskbar compiles and loads. In a nested tileWin whose taskbar has
-# code:probe on it and code:probe:2 on the desktop, probe.c filling its box
-# with one color:
+# code:probe on it and code:probe:2 and one more code:probe on the desktop,
+# probe.c filling its box with one color:
 #  - compiled when the taskbar starts, it shows on the taskbar and the desktop;
 #  - saved again (as editors do, a new file moved over it), the new build takes
 #    over both at once;
@@ -11,8 +11,9 @@
 #  - one that crashes the taskbar is marked so, and the taskbar started again
 #    does not load it again; saved again, it is;
 #  - one written for api 1 of tilewin-widget.h still loads;
-#  - its own entries head its right-click menu on the desktop, and the one chosen
-#    reaches its menu_chosen;
+#  - its own entries head its right-click menu on the desktop and the taskbar, and
+#    the one chosen reaches menu_chosen of the widget clicked, not of another of
+#    the same name;
 #  - deleted, it is gone from the taskbar;
 #  - the two examples compile.
 #
@@ -117,6 +118,7 @@ theme_layout no
 
 desktop_widgets {
 	code:probe:2 { column 0; row 0 }
+	code:probe { column 6; row 0; where desk }
 }
 EOF
 
@@ -221,7 +223,8 @@ static void menu(struct tw_widget *w, void *state, struct tw_menu *m) {
 }
 static void chosen(struct tw_widget *w, void *state, int id) {
 	char path[512];
-	snprintf(path, sizeof(path), "%s/chosen-%s-%d", getenv("PROBE_DIR"), tw_widget_name(w), id);
+	snprintf(path, sizeof(path), "%s/chosen-%s-%s-%d", getenv("PROBE_DIR"),
+		tw_widget_option(w, "where", "bar"), tw_widget_name(w), id);
 	FILE *f = fopen(path, "w");
 	if (f) {
 		fclose(f);
@@ -236,11 +239,39 @@ TW_WIDGET_CLASS = {
 EOC
 mv -f "$folder/.probe.c.tmp" "$folder/probe.c"
 wait_until 30 shows desk 0 255 255 || fail "the widget with menu entries is not on the desktop"
-"$pointer" 1280 720 move 60 60 move 61 60 rightclick 60 60 >/dev/null 2>&1
-sleep 1
-"$keyboard" key none down key none return >/dev/null 2>&1
-wait_until 5 test -e "$PROBE_DIR/chosen-probe:2-7" ||
+wait_until 5 shows bar 0 255 255 || fail "the widget with menu entries is not on the taskbar"
+# the middle of the widget's color within <x> <y> <width> <height>
+middle() {
+	grim -g "$1,$2 $3x$4" -t ppm - 2>/dev/null | python3 -I -c '
+import sys
+data = sys.stdin.buffer.read()
+ox, oy, width = (int(v) for v in sys.argv[1:4])
+px = data[len(data) - width * int(sys.argv[4]) * 3:]
+at = [i // 3 for i in range(0, len(px), 3) if px[i:i + 3] == b"\0\xff\xff"]
+if at:
+    xs, ys = [i % width for i in at], [i // width for i in at]
+    print(ox + (min(xs) + max(xs)) // 2, oy + (min(ys) + max(ys)) // 2)' "$@"
+}
+choose_first() { # <x> <y>: right click there, then the first entry of the menu
+	"$pointer" 1280 720 move "$1" "$2" wait 100 rightclick "$1" "$2" >/dev/null 2>&1
+	sleep 1
+	"$keyboard" key none down key none return >/dev/null 2>&1
+}
+choose_first 60 60
+wait_until 5 test -e "$PROBE_DIR/chosen-bar-probe:2-7" ||
 	fail "the widget's first menu entry did not reach it ($(ls "$PROBE_DIR"))"
+# the same name on the taskbar and the desktop: the one clicked gets it
+for where in desk bar; do
+	rm -f "$PROBE_DIR"/chosen-*
+	case $where in
+	desk) at=$(middle 400 0 880 600) ;;
+	bar) at=$(middle 0 660 1280 60) ;;
+	esac
+	[ -n "$at" ] || { fail "code:probe is not seen ($where)"; continue; }
+	choose_first $at
+	wait_until 5 test -e "$PROBE_DIR/chosen-$where-probe-7" ||
+		fail "the entry chosen on the $where did not reach that widget ($(cd "$PROBE_DIR" && ls -d chosen-* 2>/dev/null))"
+done
 
 # deleted: gone from the taskbar
 rm "$folder/probe.c"

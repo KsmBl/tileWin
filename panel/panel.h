@@ -428,7 +428,7 @@ extern const struct widget_impl widget_wifiradar;
 extern const struct widget_impl widget_code;
 /* widgets/code.c: widgets written in C in ~/.config/tileWin/widgets, compiled as they change */
 void code_widgets_init(struct panel *panel);
-/* "panel codewidget <widget> menu <id>": an entry of its own menu was chosen. */
+/* "panel codewidget <widget> menu <id> [which]": an entry of its own menu was chosen. */
 void code_widget_command(struct panel *panel, int argc, char **argv);
 /* The widget's own entries, a separator and then items, in one list for menu_open. */
 list_t *widget_menu_with_own(struct widget *w, list_t *items);

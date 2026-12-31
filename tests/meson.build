@@ -1851,6 +1851,7 @@ test(
 	'code-widget',
 	find_program('code_widget.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],
+	depends: [pointer_tool, keyboard_tool],
 	suite: 'gui',
 	timeout: 240,
 )

@@ -53,6 +53,7 @@ struct module {
 struct tw_widget {
 	struct wl_list link;
 	struct widget *w;
+	unsigned serial; // tells apart two of the same name, on the taskbar and the desktop
 	struct module *m;
 	const struct tw_widget_class *cls; // of the build it was started with
 	void *state;
@@ -72,7 +73,7 @@ static struct {
 	struct wl_list modules;   // struct module
 	struct wl_list instances; // struct tw_widget
 	struct module *volatile calling; // whose code runs now, for the crash handler
-	unsigned loads;
+	unsigned loads, placed;
 } cw = { .fd = -1, .dir_wd = -1, .config_wd = -1 };
 
 static void scan(bool all);
@@ -648,6 +649,7 @@ static void code_init(struct widget *w) {
 	code_start(w->panel);
 	struct tw_widget *t = calloc(1, sizeof(*t));
 	t->w = w;
+	t->serial = ++cw.placed;
 	t->scale = 1;
 	w->data = t;
 	// code:<name> or code:<name>:2
@@ -854,9 +856,13 @@ void code_widget_command(struct panel *panel, int argc, char **argv) {
 		return;
 	}
 	int id = atoi(argv[2]);
+	// the same name can be on the taskbar and the desktop: the menu says which
+	// of them it was opened on; without that (typed by hand) it is the first
+	unsigned serial = argc > 3 ? strtoul(argv[3], NULL, 10) : 0;
 	struct tw_widget *t;
 	wl_list_for_each(t, &cw.instances, link) {
-		if (t->w && t->w->name && strcmp(t->w->name, argv[0]) == 0 && has_menu(t)) {
+		if (strcmp(t->w->name, argv[0]) == 0 && has_menu(t) &&
+				(!serial || t->serial == serial)) {
 			if (t->cls->menu_chosen) {
 				CALL(t, t->cls->menu_chosen(t, t->state, id));
 			}
@@ -989,7 +995,8 @@ API void tw_menu_add(struct tw_menu *menu, const char *label, int id, bool check
 	if (!menu || !label || !menu->t->w) {
 		return;
 	}
-	char *cmd = format_str("panel codewidget %s menu %d", menu->t->w->name, id);
+	char *cmd = format_str("panel codewidget %s menu %d %u", menu->t->w->name, id,
+		menu->t->serial);
 	struct menu_item *item = menu_item_new(label, cmd);
 	free(cmd);
 	item->checked = checked;
