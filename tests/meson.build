@@ -1885,6 +1885,14 @@ test(
 )
 
 test(
+	'agent-children',
+	find_program('agent_children.sh'),
+	args: [meson.project_build_root(), meson.project_source_root()],
+	suite: 'gui',
+	timeout: 120,
+)
+
+test(
 	'agents-usage',
 	find_program('agents_usage.sh'),
 	args: [meson.project_build_root(), meson.project_source_root()],

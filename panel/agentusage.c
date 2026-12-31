@@ -3,15 +3,16 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <gio/gio.h>
-#include <gio/gfiledescriptorbased.h>
 #include <json.h>
 #include <poll.h>
+#include <signal.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "agentusage.h"
 #include "tw_agent_accounts.h"
@@ -596,31 +597,90 @@ static struct agent_limit *read_account(struct collect *c, enum agent_kind kind,
 	return limit;
 }
 
+/*
+ * An agent's program that is asked something through its stdin and stdout.
+ *
+ * Not GSubprocess: it watches its child, and for one that is gone before it can
+ * (the taskbar ignores SIGCHLD, so nothing is left of it) GLib falls back to a
+ * SIGCHLD handler of its own, and sets SIGCHLD to its default afterwards. From
+ * then on every finished child of the taskbar stayed as a zombie.
+ */
+struct helper {
+	GPid pid;
+	int in, out, err; // err -1 when not asked for
+};
+
+static bool helper_start(struct helper *h, char **argv, const char *var, const char *value,
+		bool with_err) {
+	*h = (struct helper){ .in = -1, .out = -1, .err = -1 };
+	char **env = g_get_environ();
+	if (value) {
+		env = g_environ_setenv(env, var, value, TRUE);
+	}
+	bool ok = g_spawn_async_with_pipes(NULL, argv, env, G_SPAWN_SEARCH_PATH |
+		G_SPAWN_DO_NOT_REAP_CHILD | G_SPAWN_CLOEXEC_PIPES |
+		(with_err ? 0 : G_SPAWN_STDERR_TO_DEV_NULL), NULL, NULL, &h->pid,
+		&h->in, &h->out, with_err ? &h->err : NULL, NULL);
+	g_strfreev(env);
+	return ok;
+}
+
+static bool helper_write(struct helper *h, const char *text) {
+	size_t left = strlen(text);
+	while (left > 0) {
+		ssize_t n = write(h->in, text, left);
+		if (n < 0 && errno == EINTR) {
+			continue;
+		}
+		if (n <= 0) {
+			return false; // (it ended: SIGPIPE is ignored)
+		}
+		text += n;
+		left -= n;
+	}
+	return true;
+}
+
+/* Ends it. What it said on stderr stays to be read until helper_close. */
+static void helper_stop(struct helper *h) {
+	// only while it is still a child of ours: its number may be another's by now
+	if (waitpid(h->pid, NULL, WNOHANG) == 0) {
+		kill(h->pid, SIGKILL);
+		while (waitpid(h->pid, NULL, 0) < 0 && errno == EINTR) {
+			// again
+		}
+	}
+	g_spawn_close_pid(h->pid);
+}
+
+static void helper_close(struct helper *h) {
+	close(h->in);
+	close(h->out);
+	if (h->err >= 0) {
+		close(h->err);
+	}
+}
+
 /* Query only the account quota. The CLI handles authentication and no thread is started. */
 static json_object *codex_rpc(const char *dir) {
 	// (a portable Codex: where it was found running, tw_agent_command; its login
 	// is in its folder, so that goes along as $CODEX_HOME)
 	char *program = tw_agent_command(TW_AGENT_CODEX);
-	GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
-		G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
-	g_subprocess_launcher_setenv(launcher, "CODEX_HOME", dir, true);
-	GSubprocess *proc = g_subprocess_launcher_spawn(launcher, NULL,
-		program ? program : "codex", "app-server", "--listen", "stdio://", NULL);
-	g_object_unref(launcher);
+	char *argv[] = { program ? program : "codex", "app-server", "--listen", "stdio://", NULL };
+	struct helper proc;
+	bool started = helper_start(&proc, argv, "CODEX_HOME", dir, false);
 	free(program);
-	if (!proc) {
+	if (!started) {
 		return NULL;
 	}
 	const char *init = "{\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{"
 		"\"name\":\"tilewin\",\"title\":\"tileWin\",\"version\":\"1\"}}}\n";
 	const char *request = "{\"method\":\"initialized\"}\n"
 		"{\"id\":2,\"method\":\"account/rateLimits/read\"}\n";
-	GOutputStream *input = g_subprocess_get_stdin_pipe(proc);
-	GInputStream *output = g_subprocess_get_stdout_pipe(proc);
-	int fd = g_file_descriptor_based_get_fd(G_FILE_DESCRIPTOR_BASED(output));
+	int fd = proc.out;
 	struct pollfd poller = { .fd = fd, .events = POLLIN };
 	gint64 deadline = g_get_monotonic_time() + 6 * G_TIME_SPAN_SECOND;
-	bool ok = g_output_stream_write_all(input, init, strlen(init), NULL, NULL, NULL);
+	bool ok = helper_write(&proc, init);
 	GString *line = g_string_new(NULL);
 	json_object *result = NULL;
 	while (ok && !result) {
@@ -656,7 +716,7 @@ static json_object *codex_rpc(const char *dir) {
 			double id = number(message, "id");
 			if (id == 1) {
 				ok = field(message, "result") &&
-					g_output_stream_write_all(input, request, strlen(request), NULL, NULL, NULL);
+					helper_write(&proc, request);
 			} else if (id == 2) {
 				result = json_object_get(field(message, "result"));
 				ok = false;
@@ -666,9 +726,8 @@ static json_object *codex_rpc(const char *dir) {
 		}
 	}
 	g_string_free(line, true);
-	g_subprocess_force_exit(proc);
-	g_subprocess_wait(proc, NULL, NULL);
-	g_object_unref(proc);
+	helper_stop(&proc);
+	helper_close(&proc);
 	return result;
 }
 
@@ -679,25 +738,19 @@ static json_object *copilot_quota_query(bool *missing) {
 	// (also the Copilot that comes with VS Code, tw_agent_command)
 	char *program = tw_agent_command(TW_AGENT_COPILOT);
 	char *home = tw_agent_home(TW_AGENT_COPILOT); // a portable one: its login in its home
-	GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE |
-		G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_PIPE);
-	if (home) {
-		g_subprocess_launcher_setenv(launcher, "HOME", home, TRUE);
-	}
-	GSubprocess *proc = g_subprocess_launcher_spawn(launcher, NULL,
-		program ? program : "copilot", "--headless", "--stdio", "--no-auto-update", NULL);
-	g_object_unref(launcher);
+	char *argv[] = { program ? program : "copilot", "--headless", "--stdio",
+		"--no-auto-update", NULL };
+	struct helper proc;
+	bool started = helper_start(&proc, argv, "HOME", home, true);
 	free(program);
 	free(home);
-	if (!proc) {
+	if (!started) {
 		return NULL;
 	}
 	char *wire = g_strdup_printf("Content-Length: %zu\r\n\r\n%s", strlen(request), request);
-	bool sent = g_output_stream_write_all(g_subprocess_get_stdin_pipe(proc), wire,
-		strlen(wire), NULL, NULL, NULL);
+	bool sent = helper_write(&proc, wire);
 	g_free(wire);
-	GInputStream *output = g_subprocess_get_stdout_pipe(proc);
-	int fd = g_file_descriptor_based_get_fd(G_FILE_DESCRIPTOR_BASED(output));
+	int fd = proc.out;
 	struct pollfd poller = { .fd = fd, .events = POLLIN };
 	gint64 deadline = g_get_monotonic_time() + 6 * G_TIME_SPAN_SECOND;
 	GString *response = g_string_new(NULL);
@@ -738,18 +791,17 @@ static json_object *copilot_quota_query(bool *missing) {
 		}
 	}
 	g_string_free(response, true);
-	g_subprocess_force_exit(proc);
-	g_subprocess_wait(proc, NULL, NULL);
+	helper_stop(&proc);
 	// VS Code's Copilot with no Copilot CLI installed only says so, on stderr
 	char said[1024] = "";
 	if (!message) {
-		gsize got = 0;
-		g_input_stream_read_all(g_subprocess_get_stderr_pipe(proc), said, sizeof(said) - 1,
-			&got, NULL, NULL);
-		said[got] = '\0';
+		// (what is there: a child of its own may still hold the pipe open)
+		fcntl(proc.err, F_SETFL, O_NONBLOCK);
+		ssize_t got = read(proc.err, said, sizeof(said) - 1);
+		said[got > 0 ? got : 0] = '\0';
 	}
 	*missing = !message && strstr(said, "Copilot CLI was not found");
-	g_object_unref(proc);
+	helper_close(&proc);
 	return message;
 }
 
