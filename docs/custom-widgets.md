@@ -93,7 +93,7 @@ Everything tileWin needs is one `TW_WIDGET_CLASS`, a `struct tw_widget_class`
 
 | Field | What it is for |
 |---|---|
-| `api` | Always `TW_WIDGET_API`: a widget written for another version of the header is not loaded, instead of crashing |
+| `api` | Always `TW_WIDGET_API`: a widget written for a newer version of the header is not loaded, instead of crashing; one written for an older one still is (api 1 widgets keep working) |
 | `state_size` | The size of a struct of your own: every placed widget gets one, zeroed, passed to every function as `state` |
 | `interval_ms` | How often `update` is called, in milliseconds; 0 for never. The widget is drawn again after each |
 | `init(w, state)` | Called once when the widget is placed (and when a new build takes over) |
@@ -104,10 +104,12 @@ Everything tileWin needs is one `TW_WIDGET_CLASS`, a `struct tw_widget_class`
 | `click(w, state, button, x, y)` | A button pressed on it at `x, y` from its top left corner; return true when it did something (it is then drawn again) |
 | `scroll(w, state, direction)` | The wheel: -1 up, 1 down |
 | `tooltip(w, state)` | The tooltip, a string allocated with `malloc` (tileWin frees it), or NULL |
+| `menu(w, state, menu)` | Its own entries at the top of its right-click menu, above tileWin's (**Widget settings**, **Remove widget**, ...): `tw_menu_add` each one. Called each time the menu opens (api 2) |
+| `menu_chosen(w, state, id)` | The entry of that `id` was chosen; the widget is drawn again after (api 2) |
 
 `on_click`, `on_right_click` and the like in its block of `taskbar.conf` win
 over its own handling, as for every widget; a right click that `click` does not
-take opens the widget's menu.
+take opens the widget's menu, its own entries from `menu` first.
 
 ### What tileWin does for a widget
 
@@ -122,6 +124,8 @@ take opens the widget's menu.
 | `tw_widget_text_width(w, cr, text, size, flags)` | How wide that text is |
 | `tw_widget_option(w, key, fallback)` | An option of its block in `taskbar.conf`, or of its entry in `desktop_widgets`, which wins |
 | `tw_widget_command(w, command)` | A command as `on_click` takes them: `exec notify-send Done`, `panel calendar`, or one of the window manager |
+| `tw_menu_add(menu, label, id, checked)` | In `menu`: an entry of its own, with a check mark before it when `checked`; `menu_chosen` gets its `id` |
+| `tw_menu_separator(menu)` | In `menu`: a line between its entries |
 
 Options are any words you like: `widget code:pomodoro { minutes 50 }` in
 `taskbar.conf`, read with `tw_widget_option(w, "minutes", "25")`.

@@ -10,4 +10,6 @@
 	tw_widget_text_width;
 	tw_widget_option;
 	tw_widget_command;
+	tw_menu_add;
+	tw_menu_separator;
 };

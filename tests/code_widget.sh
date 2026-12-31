@@ -10,6 +10,9 @@
 #    probe.errors;
 #  - one that crashes the taskbar is marked so, and the taskbar started again
 #    does not load it again; saved again, it is;
+#  - one written for api 1 of tilewin-widget.h still loads;
+#  - its own entries head its right-click menu on the desktop, and the one chosen
+#    reaches its menu_chosen;
 #  - deleted, it is gone from the taskbar;
 #  - the two examples compile.
 #
@@ -56,6 +59,8 @@ mkdir -p "$XDG_CONFIG_HOME/tileWin" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DA
 	"$PROBE_DIR" "$folder" "$work/Desktop"
 printf 'XDG_DESKTOP_DIR="%s/Desktop"\n' "$work" > "$XDG_CONFIG_HOME/user-dirs.dirs"
 
+pointer=$build/tests/pointer-tool
+keyboard=$build/tests/keyboard-tool
 failures=0
 fail() {
 	echo "FAIL: $1"
@@ -194,10 +199,53 @@ save 5 0 0 1
 wait_until 30 shows bar 0 0 255 || fail "the widget saved again after its crash is not shown"
 [ -e "$cache/probe.crashed" ] && fail "the crash mark stayed after the new build"
 
+# written for api 1: the version before the menu entries still loads
+probe_source 6 1 1 0 | sed 's/\.api = TW_WIDGET_API/.api = 1/' > "$folder/.probe.c.tmp" &&
+	mv -f "$folder/.probe.c.tmp" "$folder/probe.c"
+wait_until 30 shows bar 255 255 0 || fail "a widget written for api 1 is no longer loaded"
+
+# its own menu entries: at the top of the card's right-click menu, the chosen one reaches it
+sleep 1.5 # a new build is told apart by its file's time, to the second
+cat > "$folder/.probe.c.tmp" <<'EOC'
+#include <stdio.h>
+#include <stdlib.h>
+#include <tilewin-widget.h>
+static void draw(struct tw_widget *w, void *state, cairo_t *cr, double width, double height) {
+	cairo_set_source_rgb(cr, 0, 1, 1);
+	cairo_paint(cr);
+}
+static void menu(struct tw_widget *w, void *state, struct tw_menu *m) {
+	tw_menu_add(m, "First of its own", 7, true);
+	tw_menu_separator(m);
+	tw_menu_add(m, "Second of its own", 8, false);
+}
+static void chosen(struct tw_widget *w, void *state, int id) {
+	char path[512];
+	snprintf(path, sizeof(path), "%s/chosen-%s-%d", getenv("PROBE_DIR"), tw_widget_name(w), id);
+	FILE *f = fopen(path, "w");
+	if (f) {
+		fclose(f);
+	}
+}
+TW_WIDGET_CLASS = {
+	.api = TW_WIDGET_API,
+	.draw = draw,
+	.menu = menu,
+	.menu_chosen = chosen,
+};
+EOC
+mv -f "$folder/.probe.c.tmp" "$folder/probe.c"
+wait_until 30 shows desk 0 255 255 || fail "the widget with menu entries is not on the desktop"
+"$pointer" 1280 720 move 60 60 move 61 60 rightclick 60 60 >/dev/null 2>&1
+sleep 1
+"$keyboard" key none down key none return >/dev/null 2>&1
+wait_until 5 test -e "$PROBE_DIR/chosen-probe:2-7" ||
+	fail "the widget's first menu entry did not reach it ($(ls "$PROBE_DIR"))"
+
 # deleted: gone from the taskbar
 rm "$folder/probe.c"
-wait_until 10 none bar 0 0 255 || fail "the deleted widget is still drawn"
-[ -e "$cache/probe.so" ] && fail "the deleted widget's build stayed"
+wait_until 10 none bar 0 255 255 || fail "the deleted widget is still drawn"
+wait_until 10 test ! -e "$cache/probe.so" || fail "the deleted widget's build stayed"
 
 # the examples
 cp "$source_dir/widgets/moon.c" "$source_dir/widgets/pomodoro.c" "$folder/"

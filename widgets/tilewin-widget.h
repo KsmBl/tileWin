@@ -32,10 +32,16 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define TW_WIDGET_API 1
+/*
+ * 2 added the widget's own entries in its right-click menu (menu, menu_chosen);
+ * a widget written for 1 still loads.
+ */
+#define TW_WIDGET_API 2
 
 /* One placed widget: on the taskbar of a screen, or a card on the desktop. */
 struct tw_widget;
+/* The widget's own part of its right-click menu, while menu() fills it. */
+struct tw_menu;
 
 struct tw_widget_class {
 	int api; // TW_WIDGET_API, the version of this header it was written for
@@ -67,6 +73,16 @@ struct tw_widget_class {
 	void (*scroll)(struct tw_widget *w, void *state, int direction);
 	/* The tooltip, allocated with malloc (tileWin frees it); NULL for none. */
 	char *(*tooltip)(struct tw_widget *w, void *state);
+
+	/* ---- api 2 ---- */
+	/*
+	 * Its own entries at the top of its right-click menu, above tileWin's
+	 * (Widget settings, Remove widget, ...): tw_menu_add each one. Called each
+	 * time the menu opens.
+	 */
+	void (*menu)(struct tw_widget *w, void *state, struct tw_menu *menu);
+	/* The entry of that id was chosen; the widget is drawn again after. */
+	void (*menu_chosen)(struct tw_widget *w, void *state, int id);
 };
 
 /* The one class of the file, which the taskbar looks for. */
@@ -142,5 +158,13 @@ const char *tw_widget_option(struct tw_widget *w, const char *key, const char *f
  * command of the window manager ("workspace 2").
  */
 void tw_widget_command(struct tw_widget *w, const char *command);
+
+/*
+ * An entry of the widget's own part of its right-click menu (api 2): label,
+ * the id menu_chosen gets, and a check mark before it when checked.
+ */
+void tw_menu_add(struct tw_menu *menu, const char *label, int id, bool checked);
+/* A line between its entries. */
+void tw_menu_separator(struct tw_menu *menu);
 
 #endif
